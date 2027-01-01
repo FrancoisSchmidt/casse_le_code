@@ -60,6 +60,7 @@ function leave() {
 /* ---------- Accueil ---------- */
 
 function home(prefill = '') {
+  app.classList.remove('game');
   app.innerHTML = `
     <h1>Casse le code</h1>
     <p class="sub">Perce le code avant les autres.<br>
@@ -532,8 +533,9 @@ function revealHtml(v) {
 
 // Petit écran : une seule zone à la fois, choisie par les onglets du bas.
 const TABS = { cards: '❓ Questions', notes: '📝 Carnet', log: '💬 Réponses' };
+const RESULT_TAB = { result: '🏁 Résultat' };
 // Au doigt, les cases du carnet ouvrent le pavé de chiffres, jamais le clavier.
-const touch = matchMedia('(max-width: 900px), (pointer: coarse)');
+const touch = matchMedia('(max-width: 900px), (max-height: 500px) and (orientation: landscape), (pointer: coarse)');
 let tab = 'cards';
 
 // Dernière question qui m'a appris quelque chose, visible depuis tous les onglets.
@@ -555,9 +557,15 @@ function game() {
   const focusSel = focused?.dataset?.cell || focused?.dataset?.memo ? `#${focused.id}` : null;
   const caret = focusSel ? focused.selectionStart : null;
   const scroll = window.scrollY;
-  const logScroll = app.querySelector('.log')?.scrollTop ?? 0;
+  const scrolled = ['.log', '.area-cards', '.area-notes', '.area-log', '.area-result']
+    .map(sel => [sel, app.querySelector(sel)?.scrollTop ?? 0]);
 
-  const reveal = v.over ? revealHtml(v) : '';
+  const reveal = v.over ? `<div class="area-result">${revealHtml(v)}</div>` : '';
+  // À la fin, l'onglet du résultat apparaît et s'ouvre une première fois.
+  if (v.over && session.resultShown !== v.round) {
+    session.resultShown = v.round;
+    tab = 'result';
+  } else if (!v.over && tab === 'result') tab = 'cards';
 
   const cards = v.market.map(id => {
     const q = QUESTION_BY_ID[id];
@@ -596,7 +604,7 @@ function game() {
       <div class="panel area-notes"><h2>Carnet de notes</h2>${notesHtml(v)}</div>
       <div class="panel area-log"><h2>Réponses</h2>${logHtml(v)}</div>
     </div>
-    <nav class="tabs">${Object.entries(TABS).map(([id, label]) =>
+    <nav class="tabs">${Object.entries(v.over ? { ...RESULT_TAB, ...TABS } : TABS).map(([id, label]) =>
       `<button data-do="tab" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>`;
   app.dataset.tab = tab;
 
@@ -606,8 +614,10 @@ function game() {
     el?.setSelectionRange(caret, caret);
   }
   window.scrollTo(0, scroll);
-  const list = app.querySelector('.log');
-  if (list) list.scrollTop = logScroll;
+  for (const [sel, top] of scrolled) {
+    const el = app.querySelector(sel);
+    if (el) el.scrollTop = top;
+  }
   // La fenêtre de proposition n'a plus lieu d'être si ce n'est plus à moi.
   if (!myTurn && modal.open && modal.dataset.kind === 'guess') modal.close();
   if (modal.open && modal.dataset.kind === 'cell' && modal.dataset.round !== String(v.round)) modal.close();
@@ -615,6 +625,7 @@ function game() {
 
 function render() {
   if (!session) return;
+  app.classList.toggle('game', Boolean(session.view));
   if (session.view) game();
   else lobby();
 }
@@ -774,7 +785,7 @@ const actions = {
   },
   logfilter: el => {
     onlyMine = el.dataset.mine === '1';
-    app.querySelector('.log')?.scrollTo(0, 0);
+    app.querySelectorAll('.log, .area-log').forEach(x => x.scrollTo(0, 0));
     render();
   },
   tab: el => {

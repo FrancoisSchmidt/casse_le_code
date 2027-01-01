@@ -183,7 +183,7 @@ dialog::backdrop { background: #000a; }
 }
 
 /* Téléphones et petites tablettes : une zone à la fois */
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
   main { padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); padding-top: max(8px, env(safe-area-inset-top)); }
   .touch-only { display: block; }
   .wide-only { display: none; }
@@ -195,7 +195,8 @@ dialog::backdrop { background: #000a; }
   .clue b { color: var(--accent); margin-left: 4px; }
 
   .board { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
-  .area-cards, .area-notes, .area-log { display: none; }
+  .area-cards, .area-notes, .area-log, .area-result { display: none; }
+  [data-tab=result] .area-result { display: block; }
   [data-tab=cards] .area-cards, [data-tab=notes] .area-notes, [data-tab=log] .area-log { display: block; }
 
   /* Mes tuiles, toujours visibles */
@@ -230,10 +231,10 @@ dialog::backdrop { background: #000a; }
   .log { max-height: max(200px, calc(100vh - 430px)); max-height: max(200px, calc(100dvh - 430px)); }
 
   .tabs {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; position: fixed; inset: auto 0 0; z-index: 5;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; position: fixed; inset: auto 0 0; z-index: 5;
     background: #0d1730; border-top: 1px solid #ffffff2a; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
   }
-  .tabs button { padding: 12px 2px; background: transparent; color: var(--muted); font-size: .92rem; }
+  .tabs button { padding: 12px 2px; line-height: 1.3; background: transparent; color: var(--muted); font-size: .92rem; }
   .tabs [aria-pressed=true] { background: var(--panel2); color: var(--accent); }
 
   /* Fenêtres ancrées en bas, à portée de pouce */
@@ -286,3 +287,68 @@ figcaption b { color: var(--accent); }
   display: grid; place-items: center; background: var(--bad); color: #fff; font: 900 .75rem/1 system-ui, sans-serif;
 }
 .legend { text-align: center; margin: 8px 0 12px; }
+
+/* Téléphone en paysage : mes tuiles à gauche, le contenu au milieu, les onglets à droite */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root {
+    --left: max(8px, env(safe-area-inset-left));
+    --right: max(6px, env(safe-area-inset-right));
+    --side: 236px;
+    --rail: 76px;
+  }
+  .game { padding: 6px 0 6px var(--left); }
+  .game > *, .game .area-hand { width: var(--side); }
+  .game > .row { margin-bottom: 6px !important; flex-wrap: nowrap; }
+  .game > .row strong { font-size: .78rem; text-align: center; line-height: 1.15; }
+  .game > .row .ghost { padding: 5px 9px; font-size: .85rem; }
+  .game .status { padding: 5px 8px; font-size: .9rem; line-height: 1.25; margin-bottom: 6px; }
+  .game .clue { font-size: .82rem; line-height: 1.25; margin-bottom: 6px; padding: 5px 8px; }
+  .game .board { display: block; padding: 0; }
+  .game .area-hand { display: block; padding: 5px; }
+  .game .area-hand .screen { padding: 5px 2px 1px; }
+  .game .area-hand > button { width: 100%; margin-top: 5px; padding: 8px; }
+
+  .game .area-cards, .game .area-notes, .game .area-log, .game .area-result {
+    position: fixed; top: 6px; bottom: 6px; width: auto;
+    left: calc(var(--left) + var(--side) + 8px); right: calc(var(--right) + var(--rail) + 8px);
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .game .market { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
+  .game .card { min-height: 84px; font-size: .88rem; line-height: 1.3; }
+  .game .digits button { padding: 6px 0; }
+  .game .sheet { margin-top: 6px; gap: 6px; }
+  .game .log { max-height: none; overflow: visible; }
+  .game .log-filter { position: sticky; top: -10px; z-index: 1; background: var(--panel); padding: 6px 0; }
+
+  .tabs {
+    inset: 0 0 0 auto; width: calc(var(--rail) + var(--right)) !important; grid-auto-flow: row; grid-auto-columns: auto;
+    grid-auto-rows: minmax(0, 1fr); padding: 6px var(--right) 6px 6px; border-top: 0; border-left: 1px solid #ffffff2a;
+  }
+  .tabs button { padding: 2px; font-size: .74rem; }
+
+  /* Accueil et salon sur deux colonnes */
+  h1 { font-size: 2rem; margin-top: 6px; }
+  .sub { margin-bottom: 10px; }
+  .narrow { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+  .narrow .panel { margin: 0; }
+  .narrow .diag { margin: 4px 0; align-self: center; }
+  .code { font-size: 2rem; }
+  .qr { width: 170px; margin: 8px auto; padding: 8px; }
+
+  /* Fenêtres larges plutôt que hautes */
+  dialog { width: min(780px, 96vw); max-width: 780px; margin: auto; max-height: 96vh; max-height: 96dvh; border-radius: 14px; padding: 10px 14px; }
+  dialog[data-kind=name] { max-width: 440px; margin-top: 8px; }
+  dialog[data-kind=cell][open] { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  dialog[data-kind=cell] h2, dialog[data-kind=cell] .row { grid-column: 1 / -1; margin: 0; }
+  .pad-tabs, .pad-colors, .pad { margin: 0; }
+  .pad-tabs, .pad-colors { grid-column: 1; }
+  .pad { grid-column: 2; grid-row: 2 / span 2; }
+  .pad button { height: auto; min-height: 46px; }
+  dialog[data-kind=guess][open] { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+  dialog[data-kind=guess] > * { grid-column: 1; margin: 0; }
+  dialog[data-kind=guess] .tiles { padding: 6px 0; flex-wrap: nowrap; }
+  dialog[data-kind=guess] .tiles .tile { width: 46px; height: 60px; }
+  dialog[data-kind=guess] .palette { grid-column: 2; grid-row: 1 / span 4; align-content: start; }
+  dialog[data-kind=guess] .palette .tile { height: 44px; }
+  dialog[data-kind=guess] .row { grid-column: 1 / -1; grid-row: 5; }
+}
