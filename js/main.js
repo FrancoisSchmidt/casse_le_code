@@ -243,7 +243,7 @@ function home(prefill = '') {
   syncWakeLock();
   const saved = savedSolo();
   const asked = saved?.state.log.filter(e => e.type === 'ask').length;
-  app.innerHTML = `
+  app.innerHTML = `<div class="home">
     <h1>Casse le code</h1>
     <p class="sub">Perce le code avant les autres.<br>
       <small>Inspiré des règles de « Break the Code », de Ryohei Kurahashi. Projet personnel non officiel.</small></p>
@@ -251,13 +251,13 @@ function home(prefill = '') {
       <div class="panel">
         <h2>Duel contre l’IA</h2>
         ${saved ? `<button class="primary resume" data-do="resume">Reprendre la partie
-          <small>Niveau ${LEVELS[saved.level].toLowerCase()} · ${asked} question${asked > 1 ? 's' : ''} posée${asked > 1 ? 's' : ''}</small></button>` : ''}
+          <small>${LEVELS[saved.level]} · ${asked} question${asked > 1 ? 's' : ''}</small></button>` : ''}
         <div class="seg" role="group" aria-label="Niveau de l’IA">${Object.entries(LEVELS).map(([k, v]) =>
           `<button data-do="level" data-level="${k}" aria-pressed="${k === myLevel()}">${v}</button>`).join('')}</div>
         <button class="${saved ? '' : 'primary'} wide" data-do="solo">${saved ? 'Nouvelle partie' : 'Jouer'}</button>
       </div>
       <div class="panel">
-        <h2>À deux sur le même téléphone</h2>
+        <h2>À deux sur ce téléphone</h2>
         <button class="primary wide" data-do="local">Jouer à deux</button>
       </div>
       <div class="panel">
@@ -269,8 +269,8 @@ function home(prefill = '') {
           <button data-do="join">Rejoindre</button>
         </div>
       </div>
-      <button class="ghost" data-do="rules" style="width:100%">Règles du jeu</button>
-    </div>`;
+      <button class="ghost wide" data-do="rules">Règles du jeu</button>
+    </div></div>`;
 }
 
 // Le nom se tape dans le salon ; cette fenêtre ne sert qu'à reprendre sa place dans une partie commencée.

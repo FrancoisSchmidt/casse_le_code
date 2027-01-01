@@ -332,11 +332,22 @@ figcaption b { color: var(--accent); }
   }
   .tabs button { padding: 2px; font-size: .74rem; }
 
-  /* Accueil et salon sur deux colonnes */
-  h1 { font-size: 2rem; margin-top: 6px; }
-  .sub { margin-bottom: 10px; }
-  .narrow { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
-  .narrow .panel { margin: 0; }
+  /* Accueil : titre et règles en haut, puis un mode par colonne */
+  .home { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; align-items: start; max-width: 1000px; margin: 0 auto; }
+  .home h1 { grid-area: 1 / 1 / 2 / 3; font-size: 1.35rem; text-align: left; letter-spacing: .02em; margin: 0; align-self: center; }
+  .home .narrow { display: contents; }
+  .home .panel { grid-row: 2; background: none; padding: 0; margin: 0; }
+  .home h2 { font-size: .88rem; text-transform: none; letter-spacing: 0; color: var(--text); margin-bottom: 6px; }
+  .home .panel button { padding: 9px 8px; font-size: .95rem; }
+  .home .seg button { min-height: 34px; padding: 2px; font-size: .86rem; }
+  .home .seg + .wide { margin-top: 6px; }
+  .home .resume { margin-bottom: 6px; line-height: 1.2; }
+  .home .resume small { font-size: .74rem; }
+  .home label { margin: 10px 0 4px; font-size: .8rem; }
+  .home .row { flex-wrap: nowrap; gap: 6px; }
+  .home #code { min-width: 0; padding: 7px 10px; font-size: 16px; }
+  .home [data-do=rules] { grid-area: 1 / 3; width: auto; justify-self: end; border: 0; padding: 6px 4px; font-size: .88rem; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+  .home .sub { grid-area: 3 / 1 / 4 / 4; margin: 4px 0 0; font-size: .8rem; line-height: 1.3; }
   .code { font-size: 2rem; }
   .qr { width: 170px; margin: 8px auto; padding: 8px; }
 
