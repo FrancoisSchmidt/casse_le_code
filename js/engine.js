@@ -182,8 +182,9 @@ export function applyAction(state, player, action) {
         !tiles.every(t => t && Number.isInteger(t.n) && ['n', 'b', 'v'].includes(t.c))) {
       throw new Error('Proposition incomplète.');
     }
-    const correct = sameHand(sortTiles(tiles), target);
-    s.log.push({ type: 'guess', player, correct });
+    const sorted = sortTiles(tiles.map(({ n, c }) => ({ n, c })));
+    const correct = sameHand(sorted, target);
+    s.log.push({ type: 'guess', player, correct, tiles: sorted });
 
     if (n === 2) {
       const other = 1 - player;
@@ -216,8 +217,11 @@ export function applyAction(state, player, action) {
 // Ce qu'un joueur a le droit de voir.
 export function viewFor(state, me) {
   const { hands, center, deck, ...pub } = state;
+  const view = structuredClone(pub);
+  // Le contenu des propositions des autres reste secret jusqu'à la fin.
+  if (!state.over) for (const e of view.log) if (e.type === 'guess' && e.player !== me) delete e.tiles;
   return {
-    ...structuredClone(pub),
+    ...view,
     me,
     deckCount: deck.length,
     hand: hands[me],

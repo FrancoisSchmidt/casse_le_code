@@ -388,18 +388,27 @@ function statusLine(v) {
   return { text: `${out}Tour de ${name(v.turn)}…`, mine: false };
 }
 
+let onlyMine = false; // filtre des réponses : seulement les questions que j'ai posées
+
 function logHtml(v) {
   const name = i => (i === v.me ? 'Toi' : esc(v.players[i].name));
   if (!v.log.length) return '<p class="sub">Aucune question pour l’instant.</p>';
-  return `<ul class="log">${[...v.log].reverse().map(e => {
+  const mine = v.log.filter(e => e.player === v.me);
+  const shown = onlyMine ? mine : v.log;
+  const filter = `<div class="log-filter" role="group" aria-label="Filtrer les réponses">
+    <button data-do="logfilter" data-mine="" aria-pressed="${!onlyMine}">Toutes (${v.log.length})</button>
+    <button data-do="logfilter" data-mine="1" aria-pressed="${onlyMine}">Les miennes (${mine.length})</button></div>`;
+  if (!shown.length) return `${filter}<p class="sub">Tu n’as pas encore posé de question.</p>`;
+  return `${filter}<ul class="log" tabindex="0" aria-label="Réponses">${[...shown].reverse().map(e => {
+    const own = e.player === v.me ? ' class="own"' : '';
     if (e.type === 'guess') {
       const result = v.players.length > 2 && e.player !== v.me
         ? (e.correct ? 'a trouvé le code ✅' : 's’est trompé ❌')
         : (e.correct ? ': code exact ✅' : ': code faux ❌');
-      return `<li><b>${name(e.player)}</b> — proposition ${result}</li>`;
+      return `<li${own}><b>${name(e.player)}</b> — proposition ${result}</li>`;
     }
     const q = QUESTION_BY_ID[e.card];
-    return `<li><div class="q">${name(e.player)} : ${esc(q.text)}</div>${e.answers.map(a =>
+    return `<li${own}><div class="q">${name(e.player)} : ${esc(q.text)}</div>${e.answers.map(a =>
       `<div>${name(a.player)} → <b>${esc(formatAnswer(e.card, a.value, e.choice))}</b></div>`).join('')}</li>`;
   }).join('')}</ul>`;
 }
@@ -491,6 +500,36 @@ function notesHtml(v) {
     <p class="hint wide-only">Sous chaque case, touche une couleur : une fois = possible, deux fois = exclue, trois fois = effacée. Pareil pour les chiffres du haut : barré, puis repéré.</p>`;
 }
 
+// Fin de partie : la bonne réponse, puis chaque proposition avec ses erreurs.
+function revealHtml(v) {
+  const name = i => (i === v.me ? 'Toi' : esc(v.players[i].name));
+  const guessRows = (player, answer) => {
+    const list = v.log.filter(e => e.type === 'guess' && e.player === player);
+    if (!list.length) return `<div class="try"><div class="try-name">${name(player)}</div><p>Aucune proposition</p></div>`;
+    return list.map((e, k) => `<div class="try">
+      <div class="try-name">${name(player)}${list.length > 1 ? ` <small>essai ${k + 1}</small>` : ''} ${e.correct ? '✅' : '❌'}</div>
+      ${e.tiles ? `<div class="tiles">${e.tiles.map((t, i) => {
+        const ok = t.n === answer[i].n && t.c === answer[i].c;
+        return `<div class="slot"><div class="tile ${t.c} ${ok ? '' : 'wrong'}" title="${t.n} ${COLOR_NAMES[t.c]}${ok ? '' : ' : faux'}">${t.n}</div></div>`;
+      }).join('')}</div>` : '<p>Détail non enregistré</p>'}</div>`).join('');
+  };
+  const block = (title, answer, players) => `<div class="panel small">
+    <h2>${title}</h2>
+    <div class="try answer"><div class="try-name">Réponse</div>${row(answer, answer.length)}</div>
+    ${players.map(p => guessRows(p, answer)).join('')}</div>`;
+  const everyone = v.players.map((_, i) => i);
+  const legend = v.log.some(e => e.type === 'guess' && !e.correct && e.tiles)
+    ? '<p class="hint legend">Les tuiles marquées d’une croix rouge étaient fausses à cette position.</p>' : '';
+  if (v.players.length === 2) {
+    const other = 1 - v.me;
+    return `<div class="reveal">${block(`Le code de ${name(other)}`, v.hands[other], [v.me])}${block('Ton code', v.hands[v.me], [other])}</div>${legend}`;
+  }
+  const first = [v.me, ...everyone.filter(i => i !== v.me)];
+  return `<div class="reveal">${block('Code central', v.center, first)}
+    <div class="panel small"><h2>Les tuiles de chacun</h2>${first.map(i =>
+      `<div class="try"><div class="try-name">${name(i)}</div>${row(v.hands[i], v.handCount)}</div>`).join('')}</div></div>${legend}`;
+}
+
 // Petit écran : une seule zone à la fois, choisie par les onglets du bas.
 const TABS = { cards: '❓ Questions', notes: '📝 Carnet', log: '💬 Réponses' };
 // Au doigt, les cases du carnet ouvrent le pavé de chiffres, jamais le clavier.
@@ -516,10 +555,9 @@ function game() {
   const focusSel = focused?.dataset?.cell || focused?.dataset?.memo ? `#${focused.id}` : null;
   const caret = focusSel ? focused.selectionStart : null;
   const scroll = window.scrollY;
+  const logScroll = app.querySelector('.log')?.scrollTop ?? 0;
 
-  const reveal = !v.over ? '' : `<div class="reveal">${
-    v.players.map((p, i) => (i === v.me ? '' : `<div class="panel small"><h2>${esc(p.name)}</h2>${row(v.hands[i], v.handCount)}</div>`)).join('')
-  }${multi ? `<div class="panel small"><h2>Code central</h2>${row(v.center, v.centerCount)}</div>` : ''}</div>`;
+  const reveal = v.over ? revealHtml(v) : '';
 
   const cards = v.market.map(id => {
     const q = QUESTION_BY_ID[id];
@@ -568,6 +606,8 @@ function game() {
     el?.setSelectionRange(caret, caret);
   }
   window.scrollTo(0, scroll);
+  const list = app.querySelector('.log');
+  if (list) list.scrollTop = logScroll;
   // La fenêtre de proposition n'a plus lieu d'être si ce n'est plus à moi.
   if (!myTurn && modal.open && modal.dataset.kind === 'guess') modal.close();
   if (modal.open && modal.dataset.kind === 'cell' && modal.dataset.round !== String(v.round)) modal.close();
@@ -731,6 +771,11 @@ const actions = {
   guess: () => {
     draft = draftFromNotes();
     guessDialog();
+  },
+  logfilter: el => {
+    onlyMine = el.dataset.mine === '1';
+    app.querySelector('.log')?.scrollTo(0, 0);
+    render();
   },
   tab: el => {
     tab = el.dataset.tab;
