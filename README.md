@@ -7,6 +7,7 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 ## Modes
 
 - **Duel contre l'IA** : trois niveaux.
+- **À deux sur le même téléphone** : chacun joue à son tour, avec un écran d'attente qui cache les codes et un carnet par joueur. Aucune connexion entre appareils.
 - **Multijoueur (2 à 4)** : l'hôte crée la partie, les autres scannent le QR code ou tapent le code à 5 caractères.
 
 ## Mise en ligne sur GitHub Pages

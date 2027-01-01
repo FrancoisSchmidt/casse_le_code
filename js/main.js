@@ -9,6 +9,7 @@ import { newCode, hostRoom, joinRoom, isLocalOnly, PROTOCOL } from './net.js';
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
 const HOST_KEY = 'chiffra-host';
+const LOCAL_KEY = 'chiffra-duo';
 const LEVELS = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' };
 
 const store = {
@@ -36,7 +37,8 @@ function myToken() {
   return t;
 }
 
-let session = null; // partie en cours : { mode: 'solo' | 'host' | 'guest', view, ... }
+let session = null; // partie en cours : { mode: 'solo' | 'local' | 'host' | 'guest', view, ... }
+const offline = () => session.mode === 'solo' || session.mode === 'local'; // un seul appareil
 let toastTimer;
 
 function toast(msg) {
@@ -53,7 +55,7 @@ function toast(msg) {
 let wakeLock = null;
 let wakePending = false;
 async function syncWakeLock() {
-  const playing = () => session && !(session.mode === 'solo' && session.view?.over) && !session.hostLeft && document.visibilityState === 'visible';
+  const playing = () => session && !(offline() && session.view?.over) && !session.hostLeft && document.visibilityState === 'visible';
   if (!playing()) {
     wakeLock?.release().catch(() => {});
     wakeLock = null;
@@ -99,7 +101,7 @@ function playAlert() {
 
 // Alerte une seule fois, au moment où le tour devient le mien.
 function announceTurn(v) {
-  const mine = !v.over && !session.hostLeft && v.turn === v.me;
+  const mine = session.mode !== 'local' && !v.over && !session.hostLeft && v.turn === v.me;
   const key = mine ? v.round : null;
   document.title = mine ? `🔔 À toi ! — ${TITLE}` : TITLE;
   if (mine && session.announced !== key && session.mode !== 'solo' && alertsOn()) playAlert();
@@ -110,6 +112,7 @@ function leave() {
   clearTimeout(session?.aiTimer);
   session?.net?.destroy();
   if (session?.mode === 'host') store.del(HOST_KEY, sessionStorage);
+  if (session?.mode === 'local') store.del(LOCAL_KEY, sessionStorage);
   session = null;
   modal.close();
   history.replaceState(null, '', location.pathname);
@@ -135,6 +138,10 @@ function home(prefill = '') {
           </select>
           <button class="primary" data-do="solo">Jouer</button>
         </div>
+      </div>
+      <div class="panel">
+        <h2>À deux sur le même téléphone</h2>
+        <button class="primary" data-do="local">Jouer à deux</button>
       </div>
       <div class="panel">
         <h2>Multijoueur (2 à 4)</h2>
@@ -177,37 +184,113 @@ function startSolo(name, level) {
   newRound();
 }
 
+/* ---------- À deux sur le même téléphone ---------- */
+
+function localDialog() {
+  const names = store.get('chiffra-duo-noms') ?? [store.get('chiffra-name') ?? '', ''];
+  modal.dataset.kind = 'name';
+  modal.innerHTML = `
+    <form id="local-form">
+      <h2>À deux sur le même téléphone</h2>
+      <p class="hint">Chacun joue à son tour, puis passe le téléphone. Un écran d’attente cache les codes entre les tours.</p>
+      ${[0, 1].map(i => `<label for="duo-${i}">Joueur ${i + 1}</label>
+        <input id="duo-${i}" maxlength="16" autocomplete="off" placeholder="Joueur ${i + 1}" value="${esc(names[i] ?? '')}">`).join('')}
+      <div class="row spread" style="margin-top:14px">
+        <button type="button" class="ghost" data-do="close">Annuler</button>
+        <button class="primary" autofocus>Commencer</button>
+      </div>
+    </form>`;
+  if (!modal.open) modal.showModal();
+}
+
+function startLocal(typed) {
+  store.set('chiffra-duo-noms', typed);
+  const names = typed.map((n, i) => n || `Joueur ${i + 1}`);
+  if (names[0].toLowerCase() === names[1].toLowerCase()) names[1] += ' (2)';
+  session = { mode: 'local', names, wins: [0, 0] };
+  newRound();
+}
+
+// Page rechargée : on reprend derrière l'écran d'attente, pour ne montrer le code à personne.
+function resumeLocal(saved) {
+  session = { ...saved, mode: 'local', hidden: !saved.state.over };
+  refreshLocal();
+}
+
+function saveLocal() {
+  const { names, wins, state, round, counted, seat } = session;
+  store.set(LOCAL_KEY, { names, wins, state, round, counted, seat }, sessionStorage);
+}
+
+// Cache l'écran et attend le joueur dont c'est le tour.
+function handOver() {
+  session.seat = session.state.turn;
+  session.hidden = true;
+  tab = 'cards';
+  onlyMine = false;
+  modal.close();
+  refreshLocal();
+  window.scrollTo(0, 0);
+}
+
+function passScreen() {
+  const s = session.state;
+  const name = i => esc(s.players[i].name);
+  const to = name(session.seat);
+  const last = s.log.at(-1);
+  // Seulement ce qui est public : jamais le contenu d'une proposition.
+  let news = `C’est ${to} qui commence.`;
+  if (last?.type === 'guess') news = `${name(last.player)} a proposé un code : ${last.correct ? 'exact ✅' : 'faux ❌'}`;
+  else if (last) news = `${name(last.player)} a demandé : ${esc(QUESTION_BY_ID[last.card].text)}<br><b>${esc(formatAnswer(last.card, last.answers[0].value, last.choice))}</b>`;
+  app.innerHTML = `
+    <div class="pass">
+      <div class="panel">
+        <div class="pass-icon" aria-hidden="true">📱</div>
+        <h2>Passe le téléphone à</h2>
+        <p class="pass-name">${to}</p>
+        <p class="pass-news">${news}</p>
+        <button class="primary" data-do="reveal">Je suis ${to}, voir mon jeu</button>
+      </div>
+      <button class="ghost" data-do="leave">Quitter</button>
+    </div>`;
+}
+
 function newRound() {
   clearTimeout(session.aiTimer);
   session.state = createGame(session.names);
   session.wrong = [];
   session.round = Date.now();
-  refreshLocal();
+  if (session.mode === 'local') handOver();
+  else refreshLocal();
 }
 
 // Manches gagnées. Chez l'hôte, elles suivent le siège, donc le joueur, d'une manche à l'autre.
-const winsList = () => (session.mode === 'solo' ? [...session.wins] : session.seats.map(s => s.wins ?? 0));
+const winsList = () => (offline() ? [...session.wins] : session.seats.map(s => s.wins ?? 0));
 function countWins() {
   if (!session.state.over || session.counted === session.round) return;
   session.counted = session.round;
   for (const i of session.state.winners) {
-    if (session.mode === 'solo') session.wins[i] += 1;
+    if (offline()) session.wins[i] += 1;
     else session.seats[i].wins = (session.seats[i].wins ?? 0) + 1;
   }
 }
 
 // Joueurs absents : 'left' (a quitté), 'lost' (coupure), ou null.
-const awayList = () => (session.mode === 'solo' ? [] : session.seats.map((s, i) =>
+const awayList = () => (offline() ? [] : session.seats.map((s, i) =>
   (i === 0 || session.conns.get(s.token)?.open ? null : s.left ? 'left' : 'lost')));
+
+// Le joueur qui tient l'appareil.
+const mySeat = () => (session.mode === 'local' ? session.seat : 0);
 
 function refreshLocal() {
   const s = session.state;
   countWins();
-  session.view = viewFor(s, 0);
+  session.view = viewFor(s, mySeat());
   session.view.round = session.round;
   session.view.wins = winsList();
   session.view.away = awayList();
   if (session.mode === 'host') broadcast();
+  if (session.mode === 'local') saveLocal();
   render();
   if (session.mode === 'solo' && !s.over && s.turn === 1) {
     const me = session;
@@ -390,7 +473,7 @@ function act(action) {
     return;
   }
   try {
-    session.state = applyAction(session.state, 0, action);
+    session.state = applyAction(session.state, mySeat(), action);
     refreshLocal();
   } catch (e) {
     toast(e.message);
@@ -464,8 +547,13 @@ function lobby() {
     </div>`;
 }
 
+// En fin de duel sur un seul téléphone, les deux regardent : « Toi » ne désigne plus personne.
+const shared = v => session.mode === 'local' && v.over;
+const nameFor = (v, i) => (i === v.me && !shared(v) ? 'Toi' : esc(v.players[i].name));
+
 function statusLine(v) {
   const name = i => esc(v.players[i].name);
+  if (shared(v)) return { text: `${v.winners.length ? `${name(v.winners[0])} gagne` : 'Pas de vainqueur'} — ${esc(v.reason)}`, mine: true };
   if (v.over) {
     const won = v.winners.includes(v.me);
     const head = !v.winners.length ? 'Pas de vainqueur'
@@ -475,6 +563,11 @@ function statusLine(v) {
   }
   if (v.turn === v.me) {
     return { text: v.lastChance ? 'Dernière chance : ton code a été percé, propose le sien !' : 'À toi de jouer', mine: true };
+  }
+  if (session.mode === 'local') {
+    const last = v.log.at(-1);
+    if (last.type === 'ask') return { text: 'Note la réponse, puis passe le téléphone', mine: false };
+    return { text: last.correct ? `Code exact ✅ ${name(v.turn)} a une dernière chance` : 'Code faux ❌', mine: false };
   }
   const out = v.players[v.me].out ? (v.players[v.me].won ? 'Tu as trouvé ! ' : 'Tu es éliminé. ') : '';
   return { text: `${out}Tour de ${name(v.turn)}…`, mine: false };
@@ -499,17 +592,17 @@ function winsHtml(v) {
   if (!v.wins) return '';
   const best = Math.max(...v.wins);
   return `<p class="wins"><span>🏆 Manches gagnées</span> ${v.players.map((p, i) =>
-    `<span class="${best && v.wins[i] === best ? 'best' : ''}">${i === v.me ? 'Toi' : esc(p.name)} <b>${v.wins[i]}</b></span>`).join(' ')}</p>`;
+    `<span class="${best && v.wins[i] === best ? 'best' : ''}">${nameFor(v, i)} <b>${v.wins[i]}</b></span>`).join(' ')}</p>`;
 }
 
 let onlyMine = false; // filtre des réponses : seulement les questions que j'ai posées
 
 function logHtml(v) {
-  const name = i => (i === v.me ? 'Toi' : esc(v.players[i].name));
+  const name = i => nameFor(v, i);
   if (!v.log.length) return '<p class="sub">Aucune question pour l’instant.</p>';
   const mine = v.log.filter(e => e.player === v.me);
   const shown = onlyMine ? mine : v.log;
-  const filter = `<div class="log-filter" role="group" aria-label="Filtrer les réponses">
+  const filter = shared(v) ? '' : `<div class="log-filter" role="group" aria-label="Filtrer les réponses">
     <button data-do="logfilter" data-mine="" aria-pressed="${!onlyMine}">Toutes (${v.log.length})</button>
     <button data-do="logfilter" data-mine="1" aria-pressed="${onlyMine}">Les miennes (${mine.length})</button></div>`;
   if (!shown.length) return `${filter}<p class="sub">Tu n’as pas encore posé de question.</p>`;
@@ -529,7 +622,8 @@ function logHtml(v) {
 
 /* ---------- Carnet de notes ---------- */
 
-const noteKey = () => `chiffra-carnet-${session.mode}`;
+// Sur un seul téléphone, chacun a son propre carnet.
+const noteKey = () => `chiffra-carnet-${session.mode}${session.mode === 'local' ? `-${session.seat}` : ''}`;
 function notes() {
   const v = session.view;
   let n = store.get(noteKey(), sessionStorage);
@@ -616,7 +710,7 @@ function notesHtml(v) {
 
 // Fin de partie : la bonne réponse, puis chaque proposition avec ses erreurs.
 function revealHtml(v) {
-  const name = i => (i === v.me ? 'Toi' : esc(v.players[i].name));
+  const name = i => nameFor(v, i);
   const guessRows = (player, answer) => {
     const list = v.log.filter(e => e.type === 'guess' && e.player === player);
     if (!list.length) return `<div class="try"><div class="try-name">${name(player)}</div><p>Aucune proposition</p></div>`;
@@ -636,7 +730,7 @@ function revealHtml(v) {
     ? '<p class="hint legend">Les tuiles marquées d’une croix rouge étaient fausses à cette position.</p>' : '';
   if (v.players.length === 2) {
     const other = 1 - v.me;
-    return `<div class="reveal">${block(`Le code de ${name(other)}`, v.hands[other], [v.me])}${block('Ton code', v.hands[v.me], [other])}</div>${legend}`;
+    return `<div class="reveal">${block(`Le code de ${name(other)}`, v.hands[other], [v.me])}${block(shared(v) ? `Le code de ${name(v.me)}` : 'Ton code', v.hands[v.me], [other])}</div>${legend}`;
   }
   const first = [v.me, ...everyone.filter(i => i !== v.me)];
   return `<div class="reveal">${block('Code central', v.center, first)}
@@ -697,12 +791,13 @@ function game() {
       <button class="ghost" data-do="leave">Quitter</button>
       <strong><span class="game-name ${session.code ? 'with-code' : ''}">Casse le code${session.code ? ' · ' : ''}</span>${esc(session.code ?? '')}</strong>
       <div class="row head-right">
-        ${session.mode === 'solo' ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Alerte quand c’est mon tour" title="Alerte quand c’est mon tour">${alertsOn() ? '🔔' : '🔕'}</button>`}
+        ${offline() ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Alerte quand c’est mon tour" title="Alerte quand c’est mon tour">${alertsOn() ? '🔔' : '🔕'}</button>`}
         <button class="ghost" data-do="rules">Règles</button>
       </div>
     </div>
     ${bannerHtml(v)}
     <div class="status ${status.mine ? 'mine' : ''}">${status.text}</div>
+    ${session.mode === 'local' && !v.over && !myTurn ? `<button class="primary hand-over" data-do="handover">📱 Passer le téléphone à ${esc(v.players[v.turn].name)}</button>` : ''}
     ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
       ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
@@ -713,11 +808,11 @@ function game() {
         <div class="market">${cards}</div>
       </div>
       <div class="panel area-hand">
-        <h2>Ton paravent</h2>
+        <h2>${session.mode === 'local' ? `Paravent de ${esc(v.players[v.me].name)}` : 'Ton paravent'}</h2>
         <div class="screen">${row(v.hand, v.handCount)}</div>
         <button class="primary" data-do="guess" ${myTurn ? '' : 'disabled'}>🔓 Proposer un code</button>
       </div>
-      <div class="panel area-notes"><h2>Carnet de notes</h2>${notesHtml(v)}</div>
+      <div class="panel area-notes"><h2>Carnet de ${session.mode === 'local' ? esc(v.players[v.me].name) : 'notes'}</h2>${notesHtml(v)}</div>
       <div class="panel area-log"><h2>Réponses</h2>${logHtml(v)}</div>
     </div>
     <nav class="tabs">${Object.entries(v.over ? { ...RESULT_TAB, ...TABS } : TABS).map(([id, label]) =>
@@ -741,8 +836,12 @@ function game() {
 
 function render() {
   if (!session) return;
-  app.classList.toggle('game', Boolean(session.view));
-  if (session.view) {
+  const hidden = session.mode === 'local' && session.hidden;
+  app.classList.toggle('game', Boolean(session.view) && !hidden);
+  if (hidden) {
+    document.title = TITLE;
+    passScreen();
+  } else if (session.view) {
     game();
     announceTurn(session.view);
   } else {
@@ -884,6 +983,13 @@ function rulesDialog() {
 
 const actions = {
   solo: () => startSolo('Toi', document.getElementById('level').value),
+  local: localDialog,
+  handover: handOver,
+  reveal: () => {
+    session.hidden = false;
+    render();
+    window.scrollTo(0, 0);
+  },
   host: () => askName('Créer une partie', 'Créer la partie', name => startHost(name)),
   join: () => {
     const code = document.getElementById('code').value.trim().toUpperCase();
@@ -999,6 +1105,12 @@ document.addEventListener('click', e => {
 });
 
 modal.addEventListener('submit', e => {
+  if (e.target.id === 'local-form') {
+    e.preventDefault();
+    const typed = [0, 1].map(i => document.getElementById(`duo-${i}`).value.trim().slice(0, 16));
+    modal.close();
+    return startLocal(typed);
+  }
   if (e.target.id !== 'name-form') return;
   e.preventDefault();
   const name = document.getElementById('name').value.trim();
@@ -1028,9 +1140,11 @@ document.addEventListener('input', e => {
 
 const linkCode = (new URLSearchParams(location.search).get('code') ?? '').toUpperCase().slice(0, 5);
 const savedHost = store.get(HOST_KEY, sessionStorage);
+const savedLocal = store.get(LOCAL_KEY, sessionStorage);
 const savedGuest = store.get('chiffra-guest', sessionStorage);
 
 if (savedHost && !linkCode) startHost(null, savedHost);
+else if (savedLocal && !linkCode) resumeLocal(savedLocal);
 else if (savedGuest && savedGuest.code === linkCode) startGuest(savedGuest.name, linkCode);
 else {
   home(linkCode);

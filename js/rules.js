@@ -133,6 +133,7 @@ export function rulesHtml() {
         <li><b>Sur ordinateur</b>, écris dans la case et clique sur les pastilles.</li>
         <li>En haut, touche un chiffre pour le <b>barrer</b>, une deuxième fois pour le <b>repérer</b>. Tes propres tuiles sont déjà barrées.</li>
         <li>« Proposer un code » reprend tes notes automatiquement.</li>
+        <li><b>À deux sur le même téléphone</b>, chacun a son carnet. Note ce que tu as appris avant de passer le téléphone.</li>
       </ul>`)}
     <div class="rules-close"><button class="primary" data-do="close">Fermer</button></div>`;
 }
