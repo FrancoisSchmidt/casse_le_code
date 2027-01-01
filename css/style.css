@@ -262,3 +262,5 @@ figcaption b { color: var(--accent); }
 .note-demo .cell { cursor: default; }
 .note-demo input { pointer-events: none; }
 .rules-close { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 calc(12px + env(safe-area-inset-bottom)); text-align: right; }
+
+.diag { text-align: center; margin-top: 14px; opacity: .8; }

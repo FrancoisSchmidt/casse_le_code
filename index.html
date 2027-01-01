@@ -17,6 +17,53 @@
   <dialog id="modal"></dialog>
   <div id="toast" role="status"></div>
   <script src="vendor/qrcode.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script>
+    // Les navigateurs gardent les fichiers en mémoire : un mélange d'ancienne et de
+    // nouvelle version empêche de jouer ensemble. À chaque mise en ligne, GitHub Pages
+    // change la date des fichiers ; si elle a changé, on retélécharge tout.
+    (function () {
+      var KEY = 'casse-le-code-version';
+      var FILES = ['./', 'css/style.css', 'js/main.js', 'js/engine.js', 'js/ai.js', 'js/rules.js', 'js/net.js',
+        'js/relay.js', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'manifest.webmanifest'];
+      var known = null;
+      try { known = localStorage.getItem(KEY); } catch (e) { /* stockage indisponible */ }
+
+      function online() {
+        var limit = new Promise(function (r) { setTimeout(r, 4000, null); });
+        var head = fetch('index.html', { method: 'HEAD', cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.headers.get('last-modified') : null; })
+          .catch(function () { return null; });
+        return Promise.race([head, limit]);
+      }
+      function refresh(version) {
+        return Promise.all(FILES.concat(location.href).map(function (f) {
+          return fetch(f, { cache: 'reload' }).then(function (r) { if (!r.ok) throw new Error(f); });
+        })).then(function () {
+          localStorage.setItem(KEY, version);
+          if (localStorage.getItem(KEY) === version) { location.reload(); return true; }
+          return false;
+        }).catch(function () { return false; });
+      }
+      function start() {
+        window.gameVersion = known;
+        var s = document.createElement('script');
+        s.type = 'module';
+        s.src = 'js/main.js';
+        document.body.appendChild(s);
+      }
+      online().then(function (version) {
+        if (!version || version === known) return start();
+        return refresh(version).then(function (reloading) { if (!reloading) start(); });
+      });
+      // Application laissée ouverte en arrière-plan : vérifier au retour, sans couper une partie.
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible' || !window.gameVersion) return;
+        online().then(function (version) {
+          var atHome = document.querySelector('#app h1') && !document.getElementById('modal').open;
+          if (version && version !== known && atHome) refresh(version);
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import {
 } from './engine.js';
 import { chooseAction } from './ai.js';
 import { rulesHtml } from './rules.js';
-import { newCode, hostRoom, joinRoom, isLocalOnly } from './net.js';
+import { newCode, hostRoom, joinRoom, isLocalOnly, PROTOCOL } from './net.js';
 
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
@@ -84,6 +84,7 @@ function home(prefill = '') {
         </div>
       </div>
       <button class="ghost" data-do="rules" style="width:100%">Règles du jeu</button>
+      <p class="hint diag">${versionText()}</p>
     </div>`;
 }
 
@@ -155,6 +156,7 @@ function startHost(name, saved) {
       saveHost();
       render();
     },
+    onWays: ways => showWays(me, ways),
     onMessage: (conn, msg) => session === me && hostReceive(conn, msg),
     onClose: conn => {
       if (session !== me) return;
@@ -178,6 +180,7 @@ function saveHost() {
 function hostReceive(conn, msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'hello') {
+    if (msg.v !== PROTOCOL) return conn.send({ type: 'refused', reason: 'Vos deux appareils n’ont pas la même version du jeu. Recharge la page sur chacun.' });
     const token = String(msg.token);
     let seat = session.seats.findIndex(s => s.token === token);
     if (seat < 0 && session.state) {
@@ -247,7 +250,8 @@ function startGuest(name, code) {
   history.replaceState(null, '', `?code=${code}`);
   me.status = 'connecting';
   me.net = joinRoom(code, {
-    hello: { type: 'hello', token: myToken(), name },
+    hello: { type: 'hello', v: PROTOCOL, token: myToken(), name },
+    onWays: ways => showWays(me, ways),
     onStatus: status => {
       if (session !== me) return;
       me.status = status;
@@ -314,6 +318,20 @@ function tileHtml(t, label) {
 const row = (tiles, count) =>
   `<div class="tiles">${Array.from({ length: count }, (_, i) => tileHtml(tiles?.[i], LETTERS[i])).join('')}</div>`;
 
+// État des voies de connexion, utile pour comprendre un échec.
+const waysText = ways => (ways ? `Directe : ${ways[0]} · Relais 1 : ${ways[1]} · Relais 2 : ${ways[2]}` : '');
+function showWays(me, ways) {
+  if (session !== me) return;
+  me.ways = ways;
+  const el = document.getElementById('ways');
+  if (el) el.textContent = waysText(ways);
+}
+
+const versionText = () => {
+  const d = new Date(window.gameVersion ?? NaN);
+  return Number.isNaN(d.getTime()) ? '' : `Version du ${d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+};
+
 const GUEST_STATUS = {
   connecting: 'Connexion… cela peut prendre une vingtaine de secondes.',
   open: 'En attente de l’hôte…',
@@ -350,6 +368,7 @@ function lobby() {
           : `<p class="sub">${GUEST_STATUS[session.status]}</p>`}
       </div>
       <button class="ghost" data-do="leave">Quitter</button>
+      <p class="hint diag"><span id="ways">${waysText(session.ways)}</span><br>${versionText()}</p>
     </div>`;
 }
 

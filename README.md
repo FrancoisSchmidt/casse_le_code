@@ -28,6 +28,8 @@ Puis ouvrir http://localhost:8765. Ouvrir `index.html` par double-clic ne foncti
 - Une connexion Internet est nécessaire et **l'hôte doit garder sa page ouverte**.
 - Les appareils communiquent directement (WebRTC, mis en relation par [PeerJS](https://peerjs.com)). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ), avec des messages chiffrés par une clé tirée du code de la partie.
 
+- À chaque mise en ligne, le jeu détecte la nouvelle version et se met à jour tout seul. La version est affichée en bas de l'accueil : elle doit être la même sur tous les appareils. Tout nouveau fichier est à ajouter à la liste `FILES` d'`index.html`.
+
 ## Fichiers
 
 | Fichier | Rôle |

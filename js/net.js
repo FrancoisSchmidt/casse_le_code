@@ -5,6 +5,8 @@
 import { Relay, RELAYS } from './relay.js';
 
 const PREFIX = 'casse-le-code-1-';
+/** À augmenter quand les messages échangés changent de forme. */
+export const PROTOCOL = 2;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BEAT = 3000; // signal de présence
 const LOST_AFTER = 10000; // silence au-delà duquel la liaison est considérée coupée
@@ -30,12 +32,19 @@ function loadPeerJS() {
   loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = new URL('../vendor/peerjs.min.js', import.meta.url);
-    s.onload = () => resolve(window.Peer);
-    s.onerror = () => {
+    const fail = () => {
+      clearTimeout(timer);
       loading = null;
       s.remove();
       reject(failure('offline'));
     };
+    // Un téléchargement figé ne doit pas empêcher de passer au relais.
+    const timer = setTimeout(fail, DIRECT_TIMEOUT);
+    s.onload = () => {
+      clearTimeout(timer);
+      resolve(window.Peer);
+    };
+    s.onerror = fail;
     document.head.append(s);
   });
   return loading;
@@ -69,7 +78,8 @@ class Link {
 
 /* ---------- Hôte ---------- */
 
-export function hostRoom(code, { onState, onMessage, onClose }) {
+/** onWays reçoit l'état de chaque voie : [directe, relais 1, relais 2], en ok / non. */
+export function hostRoom(code, { onState, onWays, onMessage, onClose }) {
   const links = new Set();
   const relays = [];
   let peer = null;
@@ -77,6 +87,7 @@ export function hostRoom(code, { onState, onMessage, onClose }) {
   let up = null;
 
   const listening = () => {
+    if (!closed) onWays([peer?.open, ...RELAYS.map((_, i) => relays[i]?.ready)].map(w => (w ? 'ok' : 'non')));
     const now = Boolean(peer?.open || relays.some(r => r?.ready));
     if (closed || now === up) return;
     up = now;
@@ -172,7 +183,7 @@ export function hostRoom(code, { onState, onMessage, onClose }) {
 /* ---------- Invité ---------- */
 
 /** status : connecting, open, lost, notfound, blocked, offline */
-export function joinRoom(code, { hello, onMessage, onStatus, onBye }) {
+export function joinRoom(code, { hello, onMessage, onStatus, onWays, onBye }) {
   const relays = [];
   let peer = null;
   let link = null;
@@ -180,6 +191,12 @@ export function joinRoom(code, { hello, onMessage, onStatus, onBye }) {
   let seeking = false;
   let way = 0; // voie qui a marché en dernier
   let status = 'connecting';
+
+  const tried = ['…', ...RELAYS.map(() => '…')];
+  const note = (w, text) => {
+    tried[w] = text;
+    if (!closed) onWays([...tried]);
+  };
 
   const set = next => {
     if (closed || next === status) return;
@@ -293,11 +310,14 @@ export function joinRoom(code, { hello, onMessage, onStatus, onBye }) {
       const seen = [];
       for (const w of new Set([way, ...ways.keys()])) {
         try {
+          note(w, 'essai');
           await greet(await ways[w]());
           way = w;
+          note(w, 'ok');
           break;
         } catch (e) {
           seen.push(e.status ?? 'offline');
+          note(w, { notfound: 'hôte absent', blocked: 'bloqué' }[e.status] ?? 'injoignable');
         }
         if (closed || link) break;
       }
