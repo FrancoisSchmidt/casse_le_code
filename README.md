@@ -12,7 +12,7 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 
 ## Temps par tour
 
-En multijoueur, l'hôte choisit dans le salon (ou en fin de manche) : sans limite, 30 s, 1 ou 2 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Le temps s'arrête si personne ne joue pendant deux tours de table.
+L'hôte choisit dans le salon (ou en fin de manche), et à deux sur le même téléphone, le choix se fait avant de commencer : sans limite, 30 s, 1 ou 2 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Sur un seul téléphone, le temps ne compte ni pendant le passage du téléphone, ni pendant la prise de notes après le coup, ni quand on quitte la page. Le temps s'arrête si personne ne joue pendant deux tours de table.
 
 ## Mise en ligne sur GitHub Pages
 
@@ -33,7 +33,7 @@ Puis ouvrir http://localhost:8765. Ouvrir `index.html` par double-clic ne foncti
 - Une connexion Internet est nécessaire et **l'hôte doit garder sa page ouverte**.
 - Les appareils communiquent directement (WebRTC, mis en relation par [PeerJS](https://peerjs.com)). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ), avec des messages chiffrés par une clé tirée du code de la partie.
 
-- À chaque mise en ligne, le jeu détecte la nouvelle version et se met à jour tout seul. La version est affichée en bas de l'accueil : elle doit être la même sur tous les appareils. Tout nouveau fichier est à ajouter à la liste `FILES` d'`index.html`.
+- À chaque mise en ligne, le jeu détecte la nouvelle version et se met à jour tout seul. Tous les appareils d'une partie doivent avoir la même version ; sinon, un message demande de recharger la page. Tout nouveau fichier est à ajouter à la liste `FILES` d'`index.html`.
 
 ## Fichiers
 

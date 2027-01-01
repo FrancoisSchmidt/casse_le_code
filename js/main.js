@@ -110,7 +110,7 @@ function announceTurn(v) {
   session.announced = key;
   const last = v.log.at(-1);
   const skipped = last?.type === 'skip' && last.player === v.me ? `${v.round}:${v.log.length}` : null;
-  if (skipped && session.skipSeen !== skipped) toast('Temps écoulé : ton tour est passé.');
+  if (skipped && session.mode !== 'local' && session.skipSeen !== skipped) toast('Temps écoulé : ton tour est passé.');
   session.skipSeen = skipped;
 }
 
@@ -152,6 +152,10 @@ function limitDialog() {
 function setLimit(seconds) {
   session.limit = seconds;
   store.set('chiffra-temps', seconds);
+  if (session.mode === 'local') {
+    if (session.state) saveLocal();
+    return render();
+  }
   if (!session.state) return lobbyChanged();
   saveHost();
   render();
@@ -160,11 +164,14 @@ function setLimit(seconds) {
 // Identifie le tour chronométré par l'hôte, ou null. Le dernier tour ne l'est pas, sauf si le joueur
 // est absent. Le temps s'arrête aussi quand personne n'a joué pendant deux tours de table.
 function clockKey() {
-  const { state: s, limit, round, seats } = session;
+  const { state: s, limit, round } = session;
+  const count = s?.players.length;
   if (!limit || !s || s.over) return null;
+  // Sur un seul téléphone, on ne compte que pendant que le joueur réfléchit, écran dévoilé.
+  if (session.mode === 'local' && (session.hidden || s.turn !== session.seat)) return null;
   if (lastTurn(s) && !awayList()[s.turn]) return null;
-  const recent = s.log.slice(-2 * seats.length);
-  if (recent.length === 2 * seats.length && recent.every(e => e.type === 'skip')) return null;
+  const recent = s.log.slice(-2 * count);
+  if (recent.length === 2 * count && recent.every(e => e.type === 'skip')) return null;
   return `${round}:${s.log.length}`;
 }
 
@@ -176,12 +183,18 @@ function syncClock() {
   if (key) runClock();
 }
 
-function runClock() {
+function runClock(ms = session.limit * 1000) {
   const me = session;
   const { clock } = me;
-  const ms = me.limit * 1000;
+  clearTimeout(clock.timer);
+  // Sans autre appareil, quitter la page suspend le temps.
+  if (me.mode === 'local' && document.hidden) {
+    clock.end = null;
+    clock.left = ms;
+    return;
+  }
   // Un coup d'invité parti à temps peut arriver un peu tard.
-  const grace = me.state.turn === 0 ? 0 : 1500;
+  const grace = me.mode === 'local' || me.state.turn === 0 ? 0 : 1500;
   clock.end = Date.now() + ms;
   clock.timer = setTimeout(() => {
     if (session !== me || me.clock !== clock) return;
@@ -192,7 +205,8 @@ function runClock() {
   }, ms + grace);
 }
 
-const timeLeft = () => (session?.clock && !session.hostLeft ? Math.max(0, session.clock.end - Date.now()) : null);
+const timeLeft = () => (session?.clock && !session.hostLeft ? Math.max(0, session.clock.end === null ? session.clock.left : session.clock.end - Date.now()) : null);
+document.addEventListener('visibilitychange', () => session?.mode === 'local' && session.clock && runClock(timeLeft()));
 
 // Met à jour le temps affiché sans redessiner la partie.
 function tickClock() {
@@ -256,7 +270,6 @@ function home(prefill = '') {
         </div>
       </div>
       <button class="ghost" data-do="rules" style="width:100%">Règles du jeu</button>
-      <p class="hint diag">${versionText()}</p>
     </div>`;
 }
 
@@ -324,28 +337,33 @@ window.addEventListener('popstate', () => session?.mode === 'solo' && leave());
 
 /* ---------- À deux sur le même téléphone ---------- */
 
-function localDialog() {
-  const names = store.get('chiffra-duo-noms') ?? [store.get('chiffra-name') ?? '', ''];
-  modal.dataset.kind = 'name';
-  modal.innerHTML = `
-    <form id="local-form">
-      <h2>À deux sur le même téléphone</h2>
-      <p class="hint">Chacun joue à son tour, puis passe le téléphone. Un écran d’attente cache les codes entre les tours.</p>
-      ${[0, 1].map(i => `<label for="duo-${i}">Joueur ${i + 1}</label>
-        <input id="duo-${i}" maxlength="16" autocomplete="off" placeholder="Joueur ${i + 1}" value="${esc(names[i] ?? '')}">`).join('')}
-      <div class="row spread" style="margin-top:14px">
-        <button type="button" class="ghost" data-do="close">Annuler</button>
-        <button class="primary" autofocus>Commencer</button>
-      </div>
-    </form>`;
-  if (!modal.open) modal.showModal();
+function setupLocal() {
+  session = { mode: 'local', names: store.get('chiffra-duo-noms') ?? [myName(), ''], wins: [0, 0], limit: savedLimit() };
+  render();
 }
 
-function startLocal(typed) {
+// Page de préparation, construite une fois pour ne pas effacer les noms en cours de saisie.
+function localSetup() {
+  if (!app.querySelector('.duo')) {
+    app.innerHTML = `
+      <header class="bar"><button class="back" data-do="leave" aria-label="Accueil">‹</button><h1>À deux sur le même téléphone</h1></header>
+      <section class="lobby duo">
+        <div class="part">${[0, 1].map(i => `<div class="name"><label for="duo-${i}">Joueur ${i + 1}</label>
+          <input id="duo-${i}" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Joueur ${i + 1}" value="${esc(session.names[i] ?? '')}"></div>`).join('')}</div>
+        <div class="part"><div class="limit-box"></div>
+          <p class="hint">Chacun joue à son tour, puis passe le téléphone. Un écran d’attente cache les codes entre les tours.</p>
+          <button class="primary wide" data-do="startlocal">Commencer</button></div>
+      </section>`;
+    window.scrollTo(0, 0);
+  }
+  putLimit();
+}
+
+function startLocal() {
+  const typed = [0, 1].map(i => cleanName(document.getElementById(`duo-${i}`).value));
   store.set('chiffra-duo-noms', typed);
-  const names = typed.map((n, i) => n || `Joueur ${i + 1}`);
-  if (names[0].toLowerCase() === names[1].toLowerCase()) names[1] += ' (2)';
-  session = { mode: 'local', names, wins: [0, 0] };
+  session.names = typed.map((n, i) => n || `Joueur ${i + 1}`);
+  if (session.names[0].toLowerCase() === session.names[1].toLowerCase()) session.names[1] += ' (2)';
   newRound();
 }
 
@@ -356,8 +374,8 @@ function resumeLocal(saved) {
 }
 
 function saveLocal() {
-  const { names, wins, state, round, counted, seat } = session;
-  store.set(LOCAL_KEY, { names, wins, state, round, counted, seat }, sessionStorage);
+  const { names, wins, state, round, counted, seat, limit } = session;
+  store.set(LOCAL_KEY, { names, wins, state, round, counted, seat, limit }, sessionStorage);
 }
 
 // Cache l'écran et attend le joueur dont c'est le tour.
@@ -379,6 +397,7 @@ function passScreen() {
   // Seulement ce qui est public : jamais le contenu d'une proposition.
   let news = `C’est ${to} qui commence.`;
   if (last?.type === 'guess') news = `${name(last.player)} a proposé un code : ${last.correct ? 'exact ✅' : 'faux ❌'}`;
+  else if (last?.type === 'skip') news = `${name(last.player)} a laissé passer son temps ⏱`;
   else if (last) news = `${name(last.player)} a demandé : ${esc(QUESTION_BY_ID[last.card].text)}<br><b>${esc(formatAnswer(last.card, last.answers[0].value, last.choice))}</b>`;
   app.innerHTML = `
     <div class="pass">
@@ -423,7 +442,7 @@ const mySeat = () => (session.mode === 'local' ? session.seat : 0);
 function refreshLocal() {
   const s = session.state;
   countWins();
-  if (session.mode === 'host') syncClock();
+  if (session.mode === 'host' || session.mode === 'local') syncClock();
   session.view = viewFor(s, mySeat());
   session.view.limit = session.limit;
   session.view.round = session.round;
@@ -663,11 +682,6 @@ function showWays(me, ways) {
   if (el) el.textContent = waysText(ways);
 }
 
-const versionText = () => {
-  const d = new Date(window.gameVersion ?? NaN);
-  return Number.isNaN(d.getTime()) ? '' : `Version du ${d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
-};
-
 const GUEST_STATUS = {
   connecting: 'Connexion… cela peut prendre une vingtaine de secondes.',
   open: 'L’hôte lancera la partie quand tout le monde sera là.',
@@ -686,15 +700,29 @@ function inviteHtml() {
     q.make();
     qr = `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`;
   }
-  return `${isLocalOnly() ? '<p class="hint">⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir. Utilise la version en ligne.</p>' : ''}
-    ${qr}
-    <p>Scanne ce code avec l’appareil photo de l’autre téléphone.</p>
-    <p class="or">ou entre ce code dans « Rejoindre »</p>
+  return `${qr}
+    <p>Scanne ce code avec l’autre téléphone</p>
+    <p class="or">ou entre-le dans « Rejoindre »</p>
     <div class="code">${esc(session.code)}</div>
     <div class="row">
       ${navigator.share ? `<button class="primary grow" data-do="share" data-url="${esc(url)}">Partager</button>` : ''}
       <button class="grow" data-do="copy" data-url="${esc(url)}">Copier le lien</button></div>`;
 }
+
+// Ne touche à la page que si le contenu change.
+function put(sel, html) {
+  const el = app.querySelector(sel);
+  if (el.shown !== html) el.innerHTML = el.shown = html;
+}
+
+function putLimit() {
+  const focused = app.querySelector('.limit-box').contains(document.activeElement);
+  put('.limit-box', limitHtml(session.limit ?? 0));
+  if (focused && !app.contains(document.activeElement)) app.querySelector('.limit-box [aria-pressed=true]').focus();
+}
+
+// Détail des voies, seulement tant que la connexion n'est pas faite.
+const waysHtml = () => `<br><span id="ways">${waysText(session.ways)}</span>`;
 
 // Le salon n'est construit qu'une fois, puis mis à jour par morceaux : on peut taper son nom sans être interrompu.
 function lobby() {
@@ -709,33 +737,28 @@ function lobby() {
           <div class="roster"></div>
           <div class="name"><label for="lobby-name">Ton nom</label>
             <input id="lobby-name" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${esc(host ? session.seats[0].name : session.hello.name)}"></div>
-          ${host ? '<button class="primary wide last" data-do="start"></button>' : ''}
-          <p class="hint last lobby-status" role="status"></p>
+          ${host ? '' : '<p class="hint lobby-status" role="status"></p>'}
         </div>
         ${host ? `<div class="part"><div class="limit-box"></div>
-          <p class="hint">Quand le temps est écoulé, le tour passe au joueur suivant.</p></div>` : ''}
-      </section>
-      <p class="hint diag"><span id="ways">${waysText(session.ways)}</span><br>${versionText()}</p>`;
+          <p class="hint">Le temps écoulé, le tour passe au joueur suivant.</p>
+          <button class="primary wide" data-do="start"></button>
+          <p class="hint lobby-status" role="status"></p></div>` : ''}
+      </section>`;
     window.scrollTo(0, 0);
   }
   const names = host ? seatNames() : session.names;
   const seat = host ? 0 : session.seat;
-  const put = (sel, html) => {
-    const el = app.querySelector(sel);
-    if (el.shown !== html) el.innerHTML = el.shown = html;
-  };
   put('.roster', `<h2>Joueurs${names ? ` (${names.length} sur 4)` : ''}</h2>
     <ol>${(names ?? []).map((n, i) => `<li><b>${esc(n)}</b>${i === 0 ? '<span>hôte</span>' : ''}${i === seat ? '<span>toi</span>' : ''}</li>`).join('')}</ol>`);
   app.querySelector('#lobby-name').placeholder = `Joueur ${(seat ?? 1) + 1}`;
   if (host) {
-    const focused = app.querySelector('.limit-box').contains(document.activeElement);
-    put('.limit-box', limitHtml(session.limit ?? 0));
-    if (focused && !app.contains(document.activeElement)) app.querySelector('.limit-box [aria-pressed=true]').focus();
-    put('.lobby-status', session.ready ? '' : 'Ouverture de la partie…');
+    putLimit();
+    put('.lobby-status', !session.ready ? `Ouverture de la partie…${waysHtml()}`
+      : isLocalOnly() ? '⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir.' : '');
     put('[data-do=start]', names.length < 2 ? 'Encore 1 joueur pour commencer' : 'Lancer la partie');
     app.querySelector('[data-do=start]').disabled = names.length < 2;
   } else {
-    put('.lobby-status', `${GUEST_STATUS[session.status]}${names ? `<br>Temps par tour : ${session.limit ? limitName(session.limit) : 'sans limite'}.` : ''}`);
+    put('.lobby-status', `${GUEST_STATUS[session.status]}${names ? `<br>Temps par tour : ${session.limit ? limitName(session.limit) : 'sans limite'}.` : ''}${session.status === 'open' ? '' : waysHtml()}`);
   }
 }
 
@@ -778,6 +801,7 @@ function statusLine(v) {
   if (session.mode === 'local') {
     const last = v.log.at(-1);
     if (last.type === 'ask') return { text: 'Note la réponse, puis passe le téléphone', mine: false };
+    if (last.type === 'skip') return { text: 'Temps écoulé : ton tour est passé', mine: false };
     return { text: last.correct ? `Code exact ✅ ${name(v.turn)} a une dernière chance` : 'Code faux ❌', mine: false };
   }
   const out = v.players[v.me].out ? (v.players[v.me].won ? 'Tu as trouvé ! ' : 'Tu es éliminé. ') : '';
@@ -1021,7 +1045,7 @@ function game() {
     ${bannerHtml(v)}
     <div class="status ${status.mine ? 'mine' : ''}">${status.text}<span class="clock" role="timer"></span><i class="clockbar"></i></div>
     ${session.mode === 'local' && !v.over && !myTurn ? `<button class="primary hand-over" data-do="handover">📱 Passer le téléphone à ${esc(v.players[v.turn].name)}</button>` : ''}
-    ${v.over && session.mode === 'host' ? `<div class="panel end-limit">${limitHtml(session.limit ?? 0)}</div>` : ''}
+    ${v.over && (session.mode === 'host' || session.mode === 'local') ? `<div class="panel end-limit">${limitHtml(session.limit ?? 0)}</div>` : ''}
     ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
       ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
@@ -1071,7 +1095,8 @@ function render() {
     announceTurn(session.view);
   } else {
     document.title = TITLE;
-    lobby();
+    if (session.mode === 'local') localSetup();
+    else lobby();
   }
   syncWakeLock();
 }
@@ -1216,11 +1241,12 @@ const actions = {
     for (const b of app.querySelectorAll('[data-level]')) b.setAttribute('aria-pressed', b === el);
   },
   resume: resumeSolo,
-  local: localDialog,
+  local: setupLocal,
+  startlocal: startLocal,
   handover: handOver,
   reveal: () => {
     session.hidden = false;
-    render();
+    refreshLocal(); // lance aussi le temps
     window.scrollTo(0, 0);
   },
   host: () => startHost(myName()),
@@ -1351,12 +1377,6 @@ modal.addEventListener('submit', e => {
     }
     modal.close();
     return setLimit(seconds);
-  }
-  if (e.target.id === 'local-form') {
-    e.preventDefault();
-    const typed = [0, 1].map(i => document.getElementById(`duo-${i}`).value.trim().slice(0, 16));
-    modal.close();
-    return startLocal(typed);
   }
   if (e.target.id !== 'name-form') return;
   e.preventDefault();

@@ -45,7 +45,6 @@
         }).catch(function () { return false; });
       }
       function start() {
-        window.gameVersion = known;
         var s = document.createElement('script');
         s.type = 'module';
         s.src = 'js/main.js';
@@ -57,9 +56,9 @@
       });
       // Application laissée ouverte en arrière-plan : vérifier au retour, sans couper une partie.
       document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState !== 'visible' || !window.gameVersion) return;
+        if (document.visibilityState !== 'visible' || !known) return;
         online().then(function (version) {
-          var atHome = document.querySelector('#app h1') && !document.getElementById('modal').open;
+          var atHome = document.querySelector('#app [data-do=solo]') && !document.getElementById('modal').open;
           if (version && version !== known && atHome) refresh(version);
         });
       });

@@ -273,7 +273,6 @@ figcaption b { color: var(--accent); }
 .note-demo input { pointer-events: none; }
 .rules-close { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 calc(12px + env(safe-area-inset-bottom)); text-align: right; }
 
-.diag { text-align: center; margin-top: 14px; opacity: .8; }
 
 /* Comparatif de fin de partie */
 .reveal { margin-bottom: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
@@ -338,7 +337,6 @@ figcaption b { color: var(--accent); }
   .sub { margin-bottom: 10px; }
   .narrow { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
   .narrow .panel { margin: 0; }
-  .narrow .diag { margin: 4px 0; align-self: center; }
   .code { font-size: 2rem; }
   .qr { width: 170px; margin: 8px auto; padding: 8px; }
 
@@ -445,29 +443,38 @@ figcaption b { color: var(--accent); }
 .roster li { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; background: var(--panel); border-radius: 10px; }
 .roster b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster span { font-size: .84rem; color: var(--muted); }
-.lobby .last { order: 1; } /* sur téléphone droit, sous les réglages */
 .lobby-status:empty { display: none; }
 
-/* Trois colonnes : inviter, joueurs, réglages */
+/* En colonnes : inviter, joueurs, réglages */
 @media (min-width: 901px), (max-height: 500px) and (orientation: landscape) {
   .lobby { max-width: 440px; }
-  .lobby.hosting { max-width: 1080px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
-  .lobby .part { display: grid; gap: 12px; justify-items: center; align-content: start; width: 100%; }
+  .lobby.hosting, .lobby.duo { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
+  .lobby.hosting { max-width: 1080px; }
+  .lobby.duo { max-width: 760px; }
+  .lobby .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; align-content: start; width: 100%; }
 }
+/* Tout tient dans l'écran dès 280 px de haut (barre d'adresse du navigateur comprise) */
 @media (max-height: 500px) and (orientation: landscape) {
-  .bar .back { padding: 2px 12px 6px; }
+  .bar .back { padding: 0 12px 4px; }
   .bar h1 { font-size: 1rem; margin: 0; }
-  .lobby { margin-top: 2px; }
-  .lobby.hosting { gap: 18px; }
+  .lobby { margin-top: 0; }
+  .lobby.hosting, .lobby.duo { gap: 14px; }
   .lobby .part { gap: 6px; }
-  .lobby .part p { font-size: .78rem; line-height: 1.25; }
-  .lobby .qr { width: min(calc(100vh - 190px), 200px); width: min(calc(100dvh - 190px), 200px); padding: 10px; }
-  .lobby .code { font-size: 1.6rem; }
-  .lobby h2, .lobby .name label { font-size: .9rem; margin-bottom: 4px; }
+  .lobby .part p { font-size: .76rem; line-height: 1.2; }
+  .lobby .qr { width: clamp(96px, calc(100vh - 174px), 220px); width: clamp(96px, calc(100dvh - 174px), 220px); padding: 8px; border-radius: 8px; }
+  .lobby .code { font-size: 1.4rem; }
+  .lobby .row { flex-wrap: nowrap; gap: 6px; }
+  .lobby .row button { min-width: 0; padding: 7px 4px; font-size: .84rem; white-space: nowrap; }
+  .lobby h2, .lobby .name label { font-size: .88rem; margin-bottom: 3px; }
   .lobby button { padding: 7px 10px; }
+  .lobby [data-do=start] { font-size: .9rem; line-height: 1.2; }
   .roster ol { gap: 4px; }
-  .roster li { padding: 5px 9px; font-size: .88rem; }
+  .roster li { padding: 3px 9px; font-size: .86rem; }
   .roster span { font-size: .72rem; }
-  .lobby .name input { padding: 6px 10px; font-size: 16px; }
-  .lobby .seg button { min-height: 32px; padding: 2px; font-size: .84rem; }
+  .lobby .name input { padding: 5px 10px; font-size: 16px; }
+  .lobby .seg { padding: 3px; gap: 2px; }
+  .lobby .seg button { min-height: 32px; padding: 2px; font-size: .8rem; }
+}
+@media (max-width: 640px) and (max-height: 500px) and (orientation: landscape) {
+  .lobby .seg button { font-size: .72rem; padding: 2px 0; }
 }

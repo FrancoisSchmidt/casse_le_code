@@ -122,7 +122,7 @@ export function rulesHtml() {
       <p>Dans tous les cas, si la dernière carte Question est jouée, la partie s’arrête sans vainqueur.</p>`)}
 
     ${section('⏱ Le temps par tour', `
-      <p>En multijoueur, l’hôte peut limiter le temps de chaque tour dans le salon. Le temps écoulé, le tour passe au joueur suivant.</p>
+      <p>En multijoueur, l’hôte peut limiter le temps de chaque tour dans le salon. À deux sur le même téléphone, le choix se fait avant de commencer. Le temps écoulé, le tour passe au joueur suivant.</p>
       <p>Quand il ne te reste qu’une dernière chance de trouver le code, ton tour n’est pas chronométré.</p>`)}
 
     ${section('📝 Le carnet de notes', `
