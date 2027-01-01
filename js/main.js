@@ -3,6 +3,7 @@ import {
   QUESTION_BY_ID, LETTERS, COLOR_NAMES,
 } from './engine.js';
 import { chooseAction } from './ai.js';
+import { rulesHtml } from './rules.js';
 import { newCode, hostRoom, joinRoom } from './net.js';
 
 const app = document.getElementById('app');
@@ -686,16 +687,9 @@ function guessDialog() {
 
 function rulesDialog() {
   modal.dataset.kind = 'rules';
-  modal.innerHTML = `
-    <h2>Règles</h2>
-    <p><b>Tuiles :</b> 20 tuiles. Les chiffres 0 à 9 existent en noir et en blanc, sauf les deux 5 qui sont verts. Chacun range les siennes par ordre croissant ; à chiffre égal, le noir est à gauche.</p>
-    <p><b>À ton tour :</b> pose une des 6 questions visibles <i>ou</i> propose un code (numéros et couleurs). Une carte utilisée est remplacée.</p>
-    <p><b>2 joueurs :</b> 5 tuiles chacun. Trouve celles de l’adversaire, qui seul répond à tes questions. Une erreur ne t’élimine pas. Si le premier joueur trouve, l’autre a une dernière chance d’égaliser.</p>
-    <p><b>3 joueurs :</b> 5 tuiles chacun et 5 au centre. Les deux autres répondent. <b>4 joueurs :</b> 4 tuiles chacun et 4 au centre ; tout le monde répond, même celui qui demande.</p>
-    <p><b>À 3 ou 4 :</b> trouve le code central. Une seule tentative : si elle est fausse, tu ne joues plus mais tu continues à répondre. Quand quelqu’un trouve, on finit le tour de table ; tous ceux qui ont trouvé gagnent.</p>
-    <p><b>Fin :</b> s’il n’y a plus de cartes Question, personne ne gagne.</p>
-    <p style="text-align:right"><button class="primary" data-do="close">Fermer</button></p>`;
+  modal.innerHTML = rulesHtml();
   modal.showModal();
+  modal.scrollTop = 0;
 }
 
 /* ---------- Événements ---------- */

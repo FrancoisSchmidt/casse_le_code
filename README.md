@@ -35,5 +35,6 @@ Puis ouvrir http://localhost:8765. Ouvrir `index.html` par double-clic ne foncti
 | `js/engine.js` | Règles et cartes Question |
 | `js/ai.js` | IA |
 | `js/net.js` | Réseau |
+| `js/rules.js` | Règles illustrées |
 | `js/main.js` | Interface |
 | `css/style.css` | Apparence |

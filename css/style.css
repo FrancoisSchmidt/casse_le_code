@@ -235,3 +235,30 @@ dialog::backdrop { background: #000a; }
   .palette { grid-template-columns: repeat(5, 1fr); }
   .palette .tile { width: 100%; height: 48px; }
 }
+
+/* Règles illustrées */
+dialog[data-kind=rules] { width: min(680px, 96vw); max-width: 680px; padding-bottom: 0; }
+dialog h2:focus { outline: none; }
+details { background: #0d173066; border-radius: 10px; margin-bottom: 8px; }
+summary { cursor: pointer; padding: 12px; font-weight: 700; }
+details[open] summary { color: var(--accent); }
+details > div { padding: 0 12px 12px; }
+details h3 { font-size: 1rem; margin: 18px 0 4px; color: var(--accent); }
+details ul, details ol { margin: 8px 0; padding-left: 22px; }
+details li { margin-bottom: 6px; }
+details table { width: 100%; border-collapse: collapse; font-size: .9rem; margin: 8px 0; }
+details th, details td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #ffffff1f; }
+.cards-list td:last-child { font-weight: 700; color: var(--accent); text-align: right; min-width: 90px; }
+figure { margin: 10px 0; padding: 12px 8px; background: #0d1730; border-radius: 10px; text-align: center; }
+figure .card { min-height: 0; max-width: 300px; margin: 0 auto 12px; }
+figure .deck { display: grid; grid-template-columns: repeat(10, minmax(0, 36px)); gap: 4px; }
+figure .deck .tile { width: 100%; height: auto; aspect-ratio: 36 / 50; font-size: clamp(.9rem, 4vw, 1.35rem); }
+figcaption { margin-top: 10px; font-size: .88rem; color: var(--muted); }
+figcaption b { color: var(--accent); }
+.arrow { margin: 4px 0; color: var(--muted); }
+.tip { background: #ffb62718; border-radius: 8px; padding: 8px 10px; }
+.note-demo { display: grid; grid-template-columns: repeat(3, minmax(0, 92px)); gap: 12px; justify-content: center; }
+.note-demo small { display: block; margin-top: 6px; line-height: 1.25; }
+.note-demo .cell { cursor: default; }
+.note-demo input { pointer-events: none; }
+.rules-close { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 calc(12px + env(safe-area-inset-bottom)); text-align: right; }
