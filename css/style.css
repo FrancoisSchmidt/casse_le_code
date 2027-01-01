@@ -55,6 +55,13 @@ label { display: block; color: var(--muted); font-size: .85rem; margin: 8px 0 4p
 .tile.v { background: var(--tile-green); color: #fff; }
 .tile.hidden { background: repeating-linear-gradient(45deg, #3a5591 0 6px, #2f477c 6px 12px); color: #ffffff80; }
 .tile.empty { background: transparent; border: 2px dashed #ffffff44; box-shadow: none; }
+.tile.empty { color: var(--text); }
+.tile.empty.hint-n { background: #17171b99; }
+.tile.empty.hint-b { background: #f7f4ea40; }
+.tile.empty.hint-v { background: #23875a80; }
+.tile.long { font-size: 1rem; overflow: hidden; }
+.tile.active { outline: 3px solid var(--accent); outline-offset: 2px; }
+.tile.unlikely { opacity: .3; }
 .small .tile { width: 36px; height: 50px; font-size: 1.35rem; border-radius: 7px; }
 
 /* Paravent */
@@ -130,6 +137,8 @@ button.card:disabled { opacity: .75; }
 .dot.no::before { opacity: .25; }
 .dot.no::after { content: "✕"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--bad); font: 900 1.3rem/1 system-ui; }
 .line textarea { padding: 6px 8px; font-size: .9rem; resize: vertical; min-height: 100%; }
+.panel .hint { margin-bottom: 0; }
+dialog .hint { margin-bottom: 14px; }
 .hint { color: var(--muted); font-size: .85rem; margin-bottom: 0; }
 
 dialog { background: var(--panel); color: var(--text); border: 0; border-radius: 16px; padding: 18px; width: min(560px, 94vw); max-height: 92vh; }

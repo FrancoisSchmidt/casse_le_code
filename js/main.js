@@ -59,16 +59,11 @@ function leave() {
 /* ---------- Accueil ---------- */
 
 function home(prefill = '') {
-  const name = store.get('chiffra-name') ?? '';
   app.innerHTML = `
     <h1>Casse le code</h1>
     <p class="sub">Perce le code avant les autres.<br>
       <small>Inspiré des règles de « Break the Code », de Ryohei Kurahashi. Projet personnel non officiel.</small></p>
     <div class="narrow">
-      <div class="panel">
-        <label for="name">Ton pseudo</label>
-        <input id="name" maxlength="16" value="${esc(name)}" placeholder="Joueur">
-      </div>
       <div class="panel">
         <h2>Duel contre l’IA</h2>
         <div class="row">
@@ -91,11 +86,25 @@ function home(prefill = '') {
     </div>`;
 }
 
-function playerName() {
-  const v = document.getElementById('name')?.value.trim() ?? '';
-  store.set('chiffra-name', v);
-  return cleanName(v);
+// Le pseudo n'est demandé qu'au moment de créer ou de rejoindre une partie.
+let afterName = null;
+function askName(title, button, then) {
+  afterName = then;
+  modal.dataset.kind = 'name';
+  modal.innerHTML = `
+    <form id="name-form">
+      <h2>${esc(title)}</h2>
+      <label for="name">Ton pseudo</label>
+      <input id="name" maxlength="16" required autofocus autocomplete="nickname" enterkeyhint="go" value="${esc(store.get('chiffra-name') ?? '')}">
+      <div class="row spread" style="margin-top:14px">
+        <button type="button" class="ghost" data-do="close">Annuler</button>
+        <button class="primary">${esc(button)}</button>
+      </div>
+    </form>`;
+  if (!modal.open) modal.showModal();
 }
+
+const askToJoin = code => askName(`Rejoindre la partie ${code}`, 'Rejoindre', name => startGuest(name, code));
 
 /* ---------- Solo ---------- */
 
@@ -409,13 +418,13 @@ function cellTint(n, key) {
 
 const digitsIn = value => [...new Set(String(value ?? '').match(/\d/g) ?? [])].map(Number).sort((a, b) => a - b);
 
-// Tuile déduite d'une case : un seul chiffre et une seule couleur, sinon null.
-function solvedTile(n, key) {
+// Tuiles compatibles avec ce qui est noté dans une case.
+function fitsNote(n, key, t) {
   const digits = digitsIn(n.cells[key]);
-  if (digits.length !== 1) return null;
-  if (digits[0] === 5) return { n: 5, c: 'v' };
-  const c = cellTint(n, key);
-  return c && c !== 'v' ? { n: digits[0], c } : null;
+  if (digits.length && !digits.includes(t.n)) return false;
+  if (digits.length === 1 && t.n === 5) return true; // un 5 est forcément vert
+  const maybe = ['n', 'v', 'b'].filter(c => n.colors[key + c] === 'maybe');
+  return maybe.length ? maybe.includes(t.c) : n.colors[key + t.c] !== 'no';
 }
 
 const colorTitle = (c, state) =>
@@ -556,7 +565,7 @@ function render() {
 
 /* ---------- Fenêtres ---------- */
 
-let draft = [];
+let draft = null; // { slots, options, labels, active }
 
 // Pavé tactile d'une case du carnet : évite le clavier du téléphone.
 function cellDialog(key) {
@@ -595,43 +604,82 @@ function editCell(key, change) {
   cellDialog(key);
 }
 
-// Reprend dans la proposition les tuiles déjà déduites dans le carnet.
+const sameTile = (a, b) => a.n === b.n && a.c === b.c;
+const without = (tiles, used) => {
+  const left = [...tiles];
+  for (const t of used) {
+    const i = left.findIndex(a => sameTile(a, t));
+    if (i >= 0) left.splice(i, 1);
+  }
+  return left;
+};
+
+// Prépare la proposition à partir du carnet, position par position.
 function draftFromNotes() {
   const v = session.view;
   const n = notes();
   const id = v.players.length > 2 ? 'c' : 1 - v.me;
-  const free = fullDeck();
-  const take = t => {
-    const i = free.findIndex(a => a.n === t.n && a.c === t.c);
-    return i >= 0 && free.splice(i, 1).length > 0;
+  const keys = LETTERS.slice(0, v.handCount).map(l => id + l);
+  const free = without(sortTiles(fullDeck()), v.hand);
+
+  // Codes possibles selon les notes : l'ordre croissant départage par exemple deux 3 voisins.
+  const found = keys.map(() => new Map());
+  const walk = (from, acc) => {
+    if (acc.length === keys.length) {
+      acc.forEach((t, i) => found[i].set(t.n + t.c, t));
+      return;
+    }
+    for (let i = from; i < free.length; i++) {
+      if (fitsNote(n, keys[acc.length], free[i])) walk(i + 1, [...acc, free[i]]);
+    }
   };
-  v.hand.forEach(take);
-  return LETTERS.slice(0, v.handCount).map(l => solvedTile(n, id + l)).filter(t => t && take(t));
+  walk(0, []);
+  const coherent = found[0].size > 0;
+
+  const noted = keys.map(k => digitsIn(n.cells[k]).length > 0);
+  const touched = keys.map((k, i) => noted[i] || ['n', 'v', 'b'].some(c => n.colors[k + c]));
+  const options = keys.map((k, i) => (!touched[i] ? null
+    : coherent ? [...found[i].values()] : free.filter(t => fitsNote(n, k, t))));
+  const slots = [];
+  options.forEach((o, i) => {
+    const t = noted[i] && o.length === 1 ? o[0] : null;
+    slots.push(t && without(free, slots.filter(Boolean)).some(a => sameTile(a, t)) ? t : null);
+  });
+  return {
+    slots,
+    options,
+    labels: keys.map((k, i) => (touched[i] ? { text: digitsIn(n.cells[k]).join('/') || '?', tint: cellTint(n, k) } : null)),
+    active: slots.indexOf(null),
+    coherent,
+  };
 }
 
 function guessDialog() {
   const v = session.view;
   const multi = v.players.length > 2;
-  const size = multi ? v.centerCount : v.handCount;
-  const available = sortTiles(fullDeck());
-  for (const t of v.hand) available.splice(available.findIndex(a => a.n === t.n && a.c === t.c), 1);
-  const remaining = [...available];
-  for (const t of draft) remaining.splice(remaining.findIndex(a => a.n === t.n && a.c === t.c), 1);
-  const sorted = sortTiles(draft);
+  const { slots, options, labels, active, coherent } = draft;
+  const remaining = without(sortTiles(fullDeck()), [...v.hand, ...slots.filter(Boolean)]);
+  const full = !slots.includes(null);
+  const wanted = active >= 0 ? options[active] : null;
   modal.dataset.kind = 'guess';
   modal.innerHTML = `
     <h2>${multi ? 'Ta proposition pour le code central' : `Le code de ${esc(v.players[1 - v.me].name)}`}</h2>
-    <p>${multi ? 'Attention : une seule tentative. Une erreur t’élimine.' : 'Il faut les bons numéros et les bonnes couleurs.'} Les tuiles se rangent toutes seules.${draft.length && draft.fromNotes ? ' Les tuiles sûres de ton carnet sont déjà placées.' : ''}</p>
-    <div class="tiles">${Array.from({ length: size }, (_, i) => `<div class="slot">${
-      sorted[i]
-        ? `<button class="tile ${sorted[i].c}" data-do="unpick" data-n="${sorted[i].n}" data-c="${sorted[i].c}">${sorted[i].n}</button>`
-        : '<div class="tile empty"></div>'
-    }<small>${LETTERS[i]}</small></div>`).join('')}</div>
+    <p>${multi ? 'Attention : une seule tentative. Une erreur t’élimine.' : 'Il faut les bons numéros et les bonnes couleurs.'}</p>
+    ${labels.some(Boolean) ? `<p class="hint">${coherent
+      ? 'Repris de ton carnet. Touche une case pour la changer ; les tuiles pâles ne correspondent pas à tes notes.'
+      : '⚠️ Tes notes se contredisent : vérifie les cases avant de valider.'}</p>` : ''}
+    <div class="tiles">${slots.map((t, i) => {
+      const l = labels[i];
+      const look = t ? t.c : `empty ${l?.tint ? `hint-${l.tint}` : ''}`;
+      const text = t ? t.n : l?.text ?? '';
+      return `<div class="slot"><button class="tile ${look} ${i === active ? 'active' : ''} ${String(text).length > 1 ? 'long' : ''}"
+        data-do="slot" data-i="${i}" aria-label="Position ${LETTERS[i]} : ${t ? `${t.n} ${COLOR_NAMES[t.c]}` : 'à compléter'}">${text}</button><small>${LETTERS[i]}</small></div>`;
+    }).join('')}</div>
     <div class="palette small">${remaining.map(t =>
-      `<button class="tile ${t.c}" data-do="pick" data-n="${t.n}" data-c="${t.c}" aria-label="${t.n} ${COLOR_NAMES[t.c]}" ${draft.length >= size ? 'disabled' : ''}>${t.n}</button>`).join('')}</div>
+      `<button class="tile ${t.c} ${wanted?.length && !wanted.some(o => sameTile(o, t)) ? 'unlikely' : ''}" data-do="pick" data-n="${t.n}" data-c="${t.c}" aria-label="${t.n} ${COLOR_NAMES[t.c]}" ${full ? 'disabled' : ''}>${t.n}</button>`).join('')}</div>
     <div class="row spread">
       <button class="ghost" data-do="close">Annuler</button>
-      <button class="primary" data-do="submit" ${draft.length === size ? '' : 'disabled'}>Valider</button>
+      <button class="primary" data-do="submit" ${full ? '' : 'disabled'}>Valider</button>
     </div>`;
   if (!modal.open) modal.showModal();
 }
@@ -653,12 +701,12 @@ function rulesDialog() {
 /* ---------- Événements ---------- */
 
 const actions = {
-  solo: () => startSolo(playerName(), document.getElementById('level').value),
-  host: () => startHost(playerName()),
+  solo: () => startSolo('Toi', document.getElementById('level').value),
+  host: () => askName('Créer une partie', 'Créer la partie', name => startHost(name)),
   join: () => {
     const code = document.getElementById('code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{5}$/.test(code)) return toast('Le code contient 5 caractères.');
-    startGuest(playerName(), code);
+    askToJoin(code);
   },
   start: hostStartGame,
   again: () => (session.mode === 'host' ? hostStartGame() : newRound()),
@@ -673,7 +721,6 @@ const actions = {
   ask: el => act({ type: 'ask', card: el.dataset.card, choice: el.dataset.choice ? Number(el.dataset.choice) : null }),
   guess: () => {
     draft = draftFromNotes();
-    draft.fromNotes = true;
     guessDialog();
   },
   tab: el => {
@@ -704,16 +751,24 @@ const actions = {
     });
   },
   pick: el => {
-    draft.push({ n: Number(el.dataset.n), c: el.dataset.c });
+    const { slots } = draft;
+    slots[draft.active] = { n: Number(el.dataset.n), c: el.dataset.c };
+    // Case vide suivante, sinon la première restante.
+    const next = slots.indexOf(null, draft.active);
+    draft.active = next >= 0 ? next : slots.indexOf(null);
+    // Proposition complète : on la range comme sur un paravent.
+    if (draft.active < 0) draft.slots = sortTiles(slots);
     guessDialog();
   },
-  unpick: el => {
-    draft.splice(draft.findIndex(t => t.n === Number(el.dataset.n) && t.c === el.dataset.c), 1);
+  slot: el => {
+    const i = Number(el.dataset.i);
+    draft.slots[i] = null;
+    draft.active = i;
     guessDialog();
   },
   submit: () => {
     modal.close();
-    act({ type: 'guess', tiles: draft });
+    act({ type: 'guess', tiles: draft.slots });
   },
   mark: el => {
     const n = notes();
@@ -740,6 +795,16 @@ document.addEventListener('click', e => {
   if (el && !el.disabled) actions[el.dataset.do](el);
 });
 
+modal.addEventListener('submit', e => {
+  if (e.target.id !== 'name-form') return;
+  e.preventDefault();
+  const name = document.getElementById('name').value.trim();
+  if (!name) return toast('Entre un pseudo.');
+  store.set('chiffra-name', name);
+  modal.close();
+  afterName(cleanName(name));
+});
+
 // Toucher à côté de la fenêtre la ferme.
 modal.addEventListener('click', e => {
   if (e.target !== modal) return;
@@ -764,7 +829,11 @@ const savedGuest = store.get('chiffra-guest', sessionStorage);
 
 if (savedHost && !linkCode) startHost(null, savedHost);
 else if (savedGuest && savedGuest.code === linkCode) startGuest(savedGuest.name, linkCode);
-else home(linkCode);
+else {
+  home(linkCode);
+  // Arrivée par QR code ou par lien : il ne manque que le pseudo.
+  if (/^[A-Z0-9]{5}$/.test(linkCode)) askToJoin(linkCode);
+}
 
 // Rotation de l'écran ou changement de taille : adapter la saisie du carnet.
 touch.addEventListener('change', render);
