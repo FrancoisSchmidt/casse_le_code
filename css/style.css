@@ -163,6 +163,11 @@ dialog::backdrop { background: #000a; }
 
 .tabs, .touch-only { display: none; }
 
+@media (pointer: coarse) {
+  .cell { cursor: pointer; }
+  .cell input { pointer-events: none; }
+}
+
 /* Téléphones et petites tablettes : une zone à la fois */
 @media (max-width: 900px) {
   main { padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); padding-top: max(8px, env(safe-area-inset-top)); }

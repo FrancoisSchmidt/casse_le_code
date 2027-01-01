@@ -438,7 +438,7 @@ function notesHtml(v) {
   const cell = (id, label, l) => {
     const k = id + l;
     return `<div class="cell ${cellTint(n, k)}" data-do="cell" data-key="${k}">
-      <input id="cell-${k}" class="${String(n.cells[k] ?? '').length > 3 ? 'long' : ''}" data-cell="${k}" maxlength="19" autocomplete="off" aria-label="${esc(label)}, position ${l}" value="${esc(n.cells[k] ?? '')}">
+      <input id="cell-${k}" class="${String(n.cells[k] ?? '').length > 3 ? 'long' : ''}" data-cell="${k}" maxlength="19" autocomplete="off" inputmode="numeric" ${touch.matches ? 'readonly tabindex="-1"' : ''} aria-label="${esc(label)}, position ${l}" value="${esc(n.cells[k] ?? '')}">
       <div class="dots">${['n', 'v', 'b'].map(c => {
         const st = n.colors[k + c];
         return `<button class="dot ${c} ${st ?? ''}" data-do="color" data-key="${k}" data-c="${c}" title="${colorTitle(c, st)}" aria-label="${colorTitle(c, st)}"></button>`;
@@ -468,7 +468,8 @@ function notesHtml(v) {
 
 // Petit écran : une seule zone à la fois, choisie par les onglets du bas.
 const TABS = { cards: '❓ Questions', notes: '📝 Carnet', log: '💬 Réponses' };
-const compact = matchMedia('(max-width: 900px)');
+// Au doigt, les cases du carnet ouvrent le pavé de chiffres, jamais le clavier.
+const touch = matchMedia('(max-width: 900px), (pointer: coarse)');
 let tab = 'cards';
 
 // Dernière question qui m'a appris quelque chose, visible depuis tous les onglets.
@@ -681,7 +682,7 @@ const actions = {
     app.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b === el));
     window.scrollTo(0, 0);
   },
-  cell: el => compact.matches && cellDialog(el.dataset.key),
+  cell: el => touch.matches && cellDialog(el.dataset.key),
   digit: el => {
     const { key } = el.dataset;
     const d = Number(el.dataset.n);
@@ -764,3 +765,6 @@ const savedGuest = store.get('chiffra-guest', sessionStorage);
 if (savedHost && !linkCode) startHost(null, savedHost);
 else if (savedGuest && savedGuest.code === linkCode) startGuest(savedGuest.name, linkCode);
 else home(linkCode);
+
+// Rotation de l'écran ou changement de taille : adapter la saisie du carnet.
+touch.addEventListener('change', render);
