@@ -1,86 +1,336 @@
-// Multijoueur pair à pair (PeerJS / WebRTC) : l'hôte fait autorité, les invités envoient leurs actions.
-const PREFIX = 'chiffra-jeu-';
+// Multijoueur : l'hôte fait autorité, les invités envoient leurs actions.
+// Deux voies : directe (WebRTC, via PeerJS), puis par relais chiffré (relay.js)
+// quand le réseau bloque la première. L'hôte écoute sur toutes à la fois ;
+// l'invité les essaie l'une après l'autre et insiste.
+import { Relay, RELAYS } from './relay.js';
+
+const PREFIX = 'casse-le-code-1-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const BEAT = 3000; // signal de présence
+const LOST_AFTER = 10000; // silence au-delà duquel la liaison est considérée coupée
+const RETRY = 3000;
+const DIRECT_TIMEOUT = 6000;
+const WELCOME_TIMEOUT = 5000;
 
 export const newCode = () => {
   const r = crypto.getRandomValues(new Uint8Array(5));
   return [...r].map(x => ALPHABET[x % ALPHABET.length]).join('');
 };
 
-function makePeer(id) {
-  if (!window.Peer) throw new Error('La bibliothèque réseau n’a pas pu être chargée (connexion Internet ?).');
-  return id ? new window.Peer(id) : new window.Peer();
+/** Vrai si un autre appareil ne peut pas ouvrir cette adresse (test sur PC). */
+export const isLocalOnly = () => /^(localhost|127\.|\[::1\])/.test(location.hostname);
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const failure = status => Object.assign(new Error(status), { status });
+const isMessage = m => m && typeof m === 'object';
+
+// Chargé à la demande, et retenté si le téléchargement échoue.
+let loading = null;
+function loadPeerJS() {
+  loading ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = new URL('../vendor/peerjs.min.js', import.meta.url);
+    s.onload = () => resolve(window.Peer);
+    s.onerror = () => {
+      loading = null;
+      s.remove();
+      reject(failure('offline'));
+    };
+    document.head.append(s);
+  });
+  return loading;
 }
 
-export function hostRoom(code, { onReady, onMessage, onClose, onError }) {
-  const peer = makePeer(PREFIX + code);
-  let retry;
-  peer.on('open', () => onReady?.());
-  peer.on('connection', conn => {
-    conn.on('data', data => onMessage(conn, data));
-    conn.on('close', () => onClose(conn));
+// Réveille la liaison au retour sur la page ou du réseau.
+function heartbeat(pulse) {
+  const timer = setInterval(pulse, BEAT);
+  const wake = () => document.visibilityState === 'visible' && pulse();
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', wake);
+  };
+}
+
+/** Liaison vers un joueur, quelle que soit la voie empruntée. */
+class Link {
+  constructor(conn) {
+    this.conn = conn;
+    this.heard = Date.now();
+  }
+  get open() { return !this.gone && this.conn.open; }
+  get silent() { return Date.now() - this.heard > LOST_AFTER; }
+  raw(m) { if (this.open) this.conn.send(m); }
+  send(data) { this.raw({ t: 'msg', d: data }); }
+  close() { this.conn.close(); }
+}
+
+/* ---------- Hôte ---------- */
+
+export function hostRoom(code, { onState, onMessage, onClose }) {
+  const links = new Set();
+  const relays = [];
+  let peer = null;
+  let closed = false;
+  let up = null;
+
+  const listening = () => {
+    const now = Boolean(peer?.open || relays.some(r => r?.ready));
+    if (closed || now === up) return;
+    up = now;
+    onState(now);
+  };
+
+  function accept(conn) {
+    const link = new Link(conn);
+    links.add(link);
+    const drop = () => {
+      if (link.gone) return;
+      link.gone = true;
+      links.delete(link);
+      if (!closed) onClose(link);
+    };
+    link.drop = drop;
+    conn.on('close', drop);
+    conn.on('error', drop);
+    conn.on('data', m => {
+      if (closed || link.gone || !isMessage(m)) return;
+      link.heard = Date.now();
+      if (m.t === 'hello' || m.t === 'msg') onMessage(link, m.d);
+      else if (m.t === 'bye') {
+        drop();
+        link.close();
+      }
+    });
+  }
+
+  let starting = false;
+  async function listenDirect() {
+    if (closed || starting) return;
+    starting = true;
+    const Peer = await loadPeerJS().catch(() => null);
+    starting = false;
+    if (closed || !Peer) return; // pulse() relance
+    peer?.destroy();
+    const current = new Peer(PREFIX + code);
+    peer = current;
+    current.on('open', listening);
+    current.on('connection', accept);
+    // Service injoignable, ou identifiant pas encore libéré après un rechargement :
+    // pulse() relance.
+    current.on('disconnected', listening);
+    current.on('error', listening);
+  }
+
+  async function listenRelay(i) {
+    if (closed) return;
+    const relay = new Relay(RELAYS[i], code, 'host');
+    relays[i] = relay;
+    relay.onconnection = accept;
+    relay.onclose = () => {
+      listening();
+      if (!closed) setTimeout(() => listenRelay(i), RETRY);
+    };
+    try {
+      await relay.open();
+      listening();
+    } catch {
+      relay.close();
+    }
+  }
+
+  const stop = heartbeat(() => {
+    for (const link of [...links]) {
+      if (link.silent) {
+        link.drop();
+        link.close();
+      } else link.raw({ t: 'ping' });
+    }
+    // L'hôte doit rester joignable auprès du service de mise en relation.
+    if (!peer || peer.destroyed) listenDirect();
+    else if (peer.disconnected) peer.reconnect();
   });
-  peer.on('disconnected', () => {
-    if (!peer.destroyed) retry = setTimeout(() => !peer.destroyed && peer.reconnect(), 1500);
-  });
-  peer.on('error', err => onError(err));
+
+  listenDirect();
+  RELAYS.forEach((_, i) => listenRelay(i));
+
   return {
     destroy() {
-      clearTimeout(retry);
-      peer.destroy();
+      for (const link of links) link.raw({ t: 'bye' });
+      closed = true;
+      stop();
+      setTimeout(() => { // laisse partir le dernier message
+        peer?.destroy();
+        for (const r of relays) r?.close();
+      }, 500);
     },
   };
 }
 
-// L'invité se reconnecte tout seul (téléphone mis en veille, réseau instable…).
-export function joinRoom(code, { hello, onMessage, onState, onError }) {
-  let peer, conn, timer, stopped = false;
-  const later = () => {
-    if (stopped) return;
-    clearTimeout(timer);
-    timer = setTimeout(open, 2500);
+/* ---------- Invité ---------- */
+
+/** status : connecting, open, lost, notfound, blocked, offline */
+export function joinRoom(code, { hello, onMessage, onStatus, onBye }) {
+  const relays = [];
+  let peer = null;
+  let link = null;
+  let closed = false;
+  let seeking = false;
+  let way = 0; // voie qui a marché en dernier
+  let status = 'connecting';
+
+  const set = next => {
+    if (closed || next === status) return;
+    status = next;
+    onStatus(next);
   };
-  function open() {
-    if (stopped) return;
-    clearTimeout(timer);
-    peer?.destroy();
-    const current = makePeer();
-    peer = current;
-    const stale = () => stopped || peer !== current;
-    current.on('open', () => {
-      conn = current.connect(PREFIX + code, { reliable: true });
-      conn.on('open', () => {
-        clearTimeout(timer);
-        onState(true);
-        conn.send(hello);
-      });
-      conn.on('data', d => !stale() && onMessage(d));
-      conn.on('close', () => {
-        if (stale()) return;
-        onState(false);
-        later();
-      });
-    });
-    current.on('error', err => {
-      if (stale()) return;
-      onState(false);
-      onError(err);
-      later();
-    });
-    // Si rien ne s'ouvre, on retente.
-    timer = setTimeout(open, 10000);
+
+  function lose() {
+    const old = link;
+    link = null;
+    if (closed) return;
+    set('lost');
+    old?.close();
+    seek();
   }
-  open();
+
+  async function guestPeer() {
+    if (peer?.open) return peer;
+    const Peer = await loadPeerJS();
+    if (closed) throw failure('offline');
+    peer?.destroy();
+    const current = new Peer();
+    peer = current;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(failure('offline')), DIRECT_TIMEOUT);
+      current.on('open', () => { clearTimeout(timer); resolve(); });
+      current.on('error', () => { clearTimeout(timer); reject(failure('offline')); });
+    });
+    return current;
+  }
+
+  async function dialDirect() {
+    const p = await guestPeer();
+    const conn = p.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    if (!conn) throw failure('offline');
+    let onerror;
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(failure('blocked')), DIRECT_TIMEOUT);
+        const fail = s => { clearTimeout(timer); reject(failure(s)); };
+        onerror = e => fail(e.type === 'peer-unavailable' ? 'notfound' : 'blocked');
+        p.on('error', onerror);
+        conn.on('open', () => { clearTimeout(timer); resolve(); });
+        conn.on('error', () => fail('blocked'));
+        conn.on('close', () => fail('blocked'));
+      });
+    } catch (e) {
+      conn.close();
+      throw e;
+    } finally {
+      p.off('error', onerror);
+    }
+    return conn;
+  }
+
+  async function dialRelay(i) {
+    let relay = relays[i];
+    if (!relay?.ready) {
+      relay = new Relay(RELAYS[i], code, 'guest');
+      relays[i] = relay;
+      try {
+        await relay.open();
+      } catch {
+        relay.close();
+        throw failure('offline');
+      }
+    }
+    return relay.connect();
+  }
+
+  // Se présente à l'hôte ; son premier message vaut accueil.
+  const greet = conn => new Promise((resolve, reject) => {
+    const mine = new Link(conn);
+    const timer = setTimeout(() => {
+      reject(failure('notfound'));
+      conn.close();
+    }, WELCOME_TIMEOUT);
+    const drop = () => {
+      clearTimeout(timer);
+      mine.gone = true;
+      reject(failure('blocked'));
+      if (link === mine) lose();
+    };
+    conn.on('close', drop);
+    conn.on('error', drop);
+    conn.on('data', m => {
+      if (closed || mine.gone || !isMessage(m)) return;
+      mine.heard = Date.now();
+      if (m.t === 'bye') {
+        if (link === mine) onBye();
+        return;
+      }
+      if (m.t !== 'msg') return;
+      if (link !== mine) {
+        clearTimeout(timer);
+        link = mine;
+        set('open');
+        resolve();
+      }
+      onMessage(m.d);
+    });
+    if (closed) conn.close();
+    else mine.raw({ t: 'hello', d: hello });
+  });
+
+  async function seek() {
+    if (seeking) return;
+    seeking = true;
+    const ways = [dialDirect, ...RELAYS.map((_, i) => () => dialRelay(i))];
+    while (!closed && !link) {
+      const seen = [];
+      for (const w of new Set([way, ...ways.keys()])) {
+        try {
+          await greet(await ways[w]());
+          way = w;
+          break;
+        } catch (e) {
+          seen.push(e.status ?? 'offline');
+        }
+        if (closed || link) break;
+      }
+      if (closed || link) break;
+      if (status !== 'lost') set(['notfound', 'blocked', 'offline'].find(s => seen.includes(s)) ?? 'offline');
+      await sleep(RETRY);
+    }
+    seeking = false;
+    // Coupure survenue juste après l'accueil : on repart.
+    if (!closed && !link) seek();
+  }
+
+  const stop = heartbeat(() => {
+    if (!link) return;
+    if (link.silent || !link.open) lose();
+    else link.raw({ t: 'ping' });
+  });
+  seek();
+
   return {
     send(msg) {
-      if (!conn?.open) return false;
-      conn.send(msg);
+      if (!link?.open) return false;
+      link.send(msg);
       return true;
     },
     destroy() {
-      stopped = true;
-      clearTimeout(timer);
-      peer?.destroy();
+      link?.raw({ t: 'bye' });
+      closed = true;
+      stop();
+      setTimeout(() => {
+        peer?.destroy();
+        for (const r of relays) r?.close();
+      }, 500);
     },
   };
 }

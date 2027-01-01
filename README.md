@@ -25,8 +25,8 @@ Puis ouvrir http://localhost:8765. Ouvrir `index.html` par double-clic ne foncti
 
 ## Bon à savoir
 
-- Le multijoueur est en pair à pair (PeerJS) : une connexion Internet est nécessaire et **l'hôte doit garder sa page ouverte**.
-- Certains réseaux (4G, Wi-Fi d'entreprise) bloquent le pair à pair : mettre tout le monde sur le même Wi-Fi.
+- Une connexion Internet est nécessaire et **l'hôte doit garder sa page ouverte**.
+- Les appareils communiquent directement (WebRTC, mis en relation par [PeerJS](https://peerjs.com)). Si le réseau bloque cette liaison, le jeu passe au bout de quelques secondes par un relais public gratuit (MQTT : EMQX, puis HiveMQ), avec des messages chiffrés par une clé tirée du code de la partie.
 
 ## Fichiers
 
@@ -34,7 +34,9 @@ Puis ouvrir http://localhost:8765. Ouvrir `index.html` par double-clic ne foncti
 |---|---|
 | `js/engine.js` | Règles et cartes Question |
 | `js/ai.js` | IA |
-| `js/net.js` | Réseau |
+| `js/net.js` | Connexion entre appareils |
+| `js/relay.js` | Relais de secours |
 | `js/rules.js` | Règles illustrées |
 | `js/main.js` | Interface |
 | `css/style.css` | Apparence |
+| `vendor` | PeerJS 1.5.5 et qrcode-generator 2.0.4 (licence MIT) |

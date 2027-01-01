@@ -4,7 +4,7 @@ import {
 } from './engine.js';
 import { chooseAction } from './ai.js';
 import { rulesHtml } from './rules.js';
-import { newCode, hostRoom, joinRoom } from './net.js';
+import { newCode, hostRoom, joinRoom, isLocalOnly } from './net.js';
 
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
@@ -148,44 +148,26 @@ function startHost(name, saved) {
     : { mode: 'host', code: newCode(), seats: [{ token: myToken(), name }], state: null, round: 0, conns: new Map() };
   const me = session;
   me.ready = false;
-  const open = () => {
-    me.net = hostRoom(me.code, {
-      onReady: () => {
-        if (session !== me) return;
-        me.ready = true;
-        saveHost();
-        me.state ? refreshLocal() : render();
-      },
-      onMessage: (conn, msg) => session === me && hostReceive(conn, msg),
-      onClose: conn => {
-        if (session !== me) return;
-        const token = [...me.conns].find(([, c]) => c === conn)?.[0];
-        if (!token) return;
-        me.conns.delete(token);
-        // Dans le salon, un départ libère la place.
-        if (!me.state) me.seats = me.seats.filter(s => s.token !== token);
-        me.state ? render() : lobbyChanged();
-      },
-      onError: err => {
-        if (session !== me) return;
-        if (err.type === 'unavailable-id') {
-          // Après un rechargement, l'ancien identifiant met un moment à se libérer.
-          me.net.destroy();
-          setTimeout(() => session === me && open(), 3000);
-        } else if (!['peer-unavailable', 'network', 'disconnected'].includes(err.type)) {
-          toast(`Erreur réseau : ${err.type || err.message}`);
-        }
-      },
-    });
-  };
-  try {
-    open();
-  } catch (e) {
-    session = null;
-    home();
-    return toast(e.message);
-  }
-  render();
+  me.net = hostRoom(me.code, {
+    onState: up => {
+      if (session !== me) return;
+      me.ready = up;
+      saveHost();
+      render();
+    },
+    onMessage: (conn, msg) => session === me && hostReceive(conn, msg),
+    onClose: conn => {
+      if (session !== me) return;
+      const token = [...me.conns].find(([, c]) => c === conn)?.[0];
+      if (!token) return;
+      me.conns.delete(token);
+      // Dans le salon, un départ libère la place.
+      if (!me.state) me.seats = me.seats.filter(s => s.token !== token);
+      me.state ? render() : lobbyChanged();
+    },
+  });
+  if (me.state) refreshLocal();
+  else render();
 }
 
 function saveHost() {
@@ -198,8 +180,14 @@ function hostReceive(conn, msg) {
   if (msg.type === 'hello') {
     const token = String(msg.token);
     let seat = session.seats.findIndex(s => s.token === token);
+    if (seat < 0 && session.state) {
+      // Page rouverte dans un nouvel onglet : le même pseudo reprend sa place restée libre.
+      const name = cleanName(msg.name).toLowerCase();
+      seat = session.seats.findIndex((s, i) => i > 0 && s.name.toLowerCase() === name && !session.conns.get(s.token)?.open);
+      if (seat < 0) return conn.send({ type: 'refused', reason: 'La partie a déjà commencé. Pour reprendre ta place, attends 10 secondes et utilise le même pseudo.' });
+      session.seats[seat].token = token;
+    }
     if (seat < 0) {
-      if (session.state) return conn.send({ type: 'refused', reason: 'La partie a déjà commencé.' });
       if (session.seats.length >= 4) return conn.send({ type: 'refused', reason: 'La partie est complète.' });
       seat = session.seats.push({ token, name: cleanName(msg.name) }) - 1;
     }
@@ -257,44 +245,42 @@ function startGuest(name, code) {
   const me = session = { mode: 'guest', code, online: false, view: null, names: null };
   store.set('chiffra-guest', { code, name }, sessionStorage);
   history.replaceState(null, '', `?code=${code}`);
-  try {
-    me.net = joinRoom(code, {
-      hello: { type: 'hello', token: myToken(), name },
-      onState: online => {
-        if (session !== me) return;
-        me.online = online;
+  me.status = 'connecting';
+  me.net = joinRoom(code, {
+    hello: { type: 'hello', token: myToken(), name },
+    onStatus: status => {
+      if (session !== me) return;
+      me.status = status;
+      me.online = status === 'open';
+      render();
+    },
+    onBye: () => {
+      if (session !== me) return;
+      store.del('chiffra-guest', sessionStorage);
+      leave();
+      toast('L’hôte a fermé la partie.');
+    },
+    onMessage: msg => {
+      if (session !== me) return;
+      if (msg.type === 'lobby') {
+        me.names = msg.names;
+        me.view = null;
         render();
-      },
-      onError: err => {
-        if (session === me && err.type === 'peer-unavailable' && !me.view && !me.names) {
-          toast(`Aucune partie trouvée avec le code ${code}. Nouvel essai…`);
-        }
-      },
-      onMessage: msg => {
-        if (session !== me) return;
-        if (msg.type === 'lobby') {
-          me.names = msg.names;
-          me.view = null;
-          render();
-        } else if (msg.type === 'state') {
-          me.view = msg.view;
-          me.pending = false;
-          render();
-        } else if (msg.type === 'error') {
-          me.pending = false;
-          toast(msg.reason);
-          render();
-        } else if (msg.type === 'refused') {
-          leave();
-          toast(msg.reason);
-        }
-      },
-    });
-  } catch (e) {
-    session = null;
-    home(code);
-    return toast(e.message);
-  }
+      } else if (msg.type === 'state') {
+        me.view = msg.view;
+        me.pending = false;
+        render();
+      } else if (msg.type === 'error') {
+        me.pending = false;
+        toast(msg.reason);
+        render();
+      } else if (msg.type === 'refused') {
+        store.del('chiffra-guest', sessionStorage);
+        leave();
+        toast(msg.reason);
+      }
+    },
+  });
   render();
 }
 
@@ -328,6 +314,15 @@ function tileHtml(t, label) {
 const row = (tiles, count) =>
   `<div class="tiles">${Array.from({ length: count }, (_, i) => tileHtml(tiles?.[i], LETTERS[i])).join('')}</div>`;
 
+const GUEST_STATUS = {
+  connecting: 'Connexion… cela peut prendre une vingtaine de secondes.',
+  open: 'En attente de l’hôte…',
+  lost: 'Connexion perdue, reconnexion…',
+  notfound: 'Partie introuvable. Vérifie le code et que l’hôte a bien la page ouverte. Nouvel essai…',
+  blocked: 'Liaison bloquée par le réseau. Nouvel essai…',
+  offline: 'Pas de connexion Internet ? Nouvel essai…',
+};
+
 function lobby() {
   const host = session.mode === 'host';
   const names = host ? session.seats.map(s => s.name) : session.names;
@@ -345,13 +340,14 @@ function lobby() {
         <h2>Code de la partie</h2>
         <div class="code">${esc(session.code)}</div>
         ${host ? (session.ready ? `${qr}<button class="ghost" data-do="copy" data-url="${esc(url)}">Copier le lien</button>` : '<p>Ouverture de la partie…</p>') : ''}
+        ${host && isLocalOnly() ? '<p class="hint">⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir. Utilise la version en ligne.</p>' : ''}
       </div>
       <div class="panel">
         <h2>Joueurs</h2>
         ${names ? names.map((n, i) => `<p>${i === 0 ? '👑 ' : '👤 '}${esc(n)}</p>`).join('') : '<p>Connexion à l’hôte…</p>'}
         ${host
           ? `<button class="primary" data-do="start" ${names.length < 2 ? 'disabled' : ''}>Lancer la partie (${names.length}/4)</button>`
-          : `<p class="sub">${session.online ? 'En attente de l’hôte…' : 'Connexion…'}</p>`}
+          : `<p class="sub">${GUEST_STATUS[session.status]}</p>`}
       </div>
       <button class="ghost" data-do="leave">Quitter</button>
     </div>`;
