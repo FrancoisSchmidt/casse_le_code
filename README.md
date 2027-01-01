@@ -12,7 +12,7 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 
 ## Temps par tour
 
-En multijoueur, l'hôte choisit dans le salon (ou en fin de manche) : sans limite, 30 s, 1, 2 ou 3 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Le temps s'arrête si personne ne joue pendant deux tours de table.
+En multijoueur, l'hôte choisit dans le salon (ou en fin de manche) : sans limite, 30 s, 1 ou 2 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Le temps s'arrête si personne ne joue pendant deux tours de table.
 
 ## Mise en ligne sur GitHub Pages
 

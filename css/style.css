@@ -411,12 +411,14 @@ figcaption b { color: var(--accent); }
 }
 
 /* Temps par tour : réglage, puis secondes et barre qui se vide */
-.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.seg { display: flex; gap: 4px; background: #0d1730; border-radius: 12px; padding: 4px; }
+.wide { width: 100%; }
+.seg + .wide { margin-top: 10px; }
 .form-error { color: var(--bad); font-weight: 600; margin: 8px 0 0; }
 .resume { display: block; width: 100%; margin-bottom: 10px; }
 .resume small { display: block; font-weight: 500; }
-.seg button { padding: 9px 2px; font-size: .9rem; white-space: nowrap; background: #0d1730; color: var(--muted); }
-.seg [aria-pressed=true] { background: var(--accent); color: #241a02; }
+.seg button { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 4px; font-size: .95rem; white-space: nowrap; background: none; color: var(--muted); }
+.seg [aria-pressed=true] { background: var(--panel2); color: var(--text); }
 .end-limit { width: 100%; max-width: 440px; margin: 0 auto 12px; }
 .status { position: relative; overflow: hidden; }
 .clock { margin-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -426,3 +428,46 @@ figcaption b { color: var(--accent); }
 .status.late .clock { color: var(--bad); }
 .status.mine.late .clock { background: #b3201c; color: #fff; border-radius: 6px; padding: 0 8px; }
 .status.late .clockbar, .status.mine.late .clockbar { background: #d92d28; }
+
+/* Salon */
+.bar { display: flex; align-items: center; gap: 6px; }
+.bar h1 { font-size: 1.15rem; letter-spacing: 0; text-transform: none; text-align: left; margin: 0; color: var(--text); }
+.bar .back { background: none; font-size: 1.6rem; line-height: 1; padding: 6px 14px 10px; }
+.lobby { display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 360px; margin: 8px auto 0; }
+.lobby p { margin: 0; }
+.lobby h2, .lobby .name label { font-size: 1rem; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--text); margin: 0 0 6px; }
+.lobby .part { display: contents; }
+.lobby .qr { width: min(74vw, 270px); margin: 0; padding: 16px; }
+.lobby .or { color: var(--muted); }
+.lobby .row, .roster, .lobby .name, .limit-box { width: 100%; }
+.roster, .lobby .name, .limit-box { text-align: left; }
+.roster ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.roster li { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; background: var(--panel); border-radius: 10px; }
+.roster b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster span { font-size: .84rem; color: var(--muted); }
+.lobby .last { order: 1; } /* sur téléphone droit, sous les réglages */
+.lobby-status:empty { display: none; }
+
+/* Trois colonnes : inviter, joueurs, réglages */
+@media (min-width: 901px), (max-height: 500px) and (orientation: landscape) {
+  .lobby { max-width: 440px; }
+  .lobby.hosting { max-width: 1080px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
+  .lobby .part { display: grid; gap: 12px; justify-items: center; align-content: start; width: 100%; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .bar .back { padding: 2px 12px 6px; }
+  .bar h1 { font-size: 1rem; margin: 0; }
+  .lobby { margin-top: 2px; }
+  .lobby.hosting { gap: 18px; }
+  .lobby .part { gap: 6px; }
+  .lobby .part p { font-size: .78rem; line-height: 1.25; }
+  .lobby .qr { width: min(calc(100vh - 190px), 200px); width: min(calc(100dvh - 190px), 200px); padding: 10px; }
+  .lobby .code { font-size: 1.6rem; }
+  .lobby h2, .lobby .name label { font-size: .9rem; margin-bottom: 4px; }
+  .lobby button { padding: 7px 10px; }
+  .roster ol { gap: 4px; }
+  .roster li { padding: 5px 9px; font-size: .88rem; }
+  .roster span { font-size: .72rem; }
+  .lobby .name input { padding: 6px 10px; font-size: 16px; }
+  .lobby .seg button { min-height: 32px; padding: 2px; font-size: .84rem; }
+}

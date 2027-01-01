@@ -6,7 +6,7 @@ import { Relay, RELAYS } from './relay.js';
 
 const PREFIX = 'casse-le-code-1-';
 /** À augmenter quand les messages échangés changent de forme. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BEAT = 3000; // signal de présence
 const LOST_AFTER = 10000; // silence au-delà duquel la liaison est considérée coupée

@@ -26,7 +26,8 @@ const store = {
 };
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const cleanName = s => String(s ?? '').trim().slice(0, 16) || 'Joueur';
+const cleanName = s => String(s ?? '').trim().slice(0, 16);
+const myName = () => cleanName(store.get('chiffra-name'));
 
 // Un identifiant par onglet : il permet de retrouver sa place après une coupure.
 function myToken() {
@@ -115,7 +116,7 @@ function announceTurn(v) {
 
 /* ---------- Temps par tour ---------- */
 
-const LIMITS = [0, 30, 60, 120, 180]; // secondes ; 0 : sans limite
+const LIMITS = [0, 30, 60, 120]; // secondes ; 0 : sans limite
 const LIMIT_MIN = 10;
 const LIMIT_MAX = 3600;
 const validLimit = s => s === 0 || (Number.isInteger(s) && s >= LIMIT_MIN && s <= LIMIT_MAX);
@@ -124,7 +125,7 @@ const limitName = s => (!s ? 'Sans' : s < 60 ? `${s} s`
 const limitHtml = limit => `<div class="limit"><h2 id="limit-title">Temps par tour</h2>
   <div class="seg" role="group" aria-labelledby="limit-title">${LIMITS.map(s =>
     `<button data-do="limit" data-s="${s}" aria-pressed="${s === limit}">${limitName(s)}</button>`).join('')}
-    <button data-do="otherlimit" aria-pressed="${!LIMITS.includes(limit)}">${LIMITS.includes(limit) ? 'Autre…' : `${limitName(limit)} ✎`}</button></div></div>`;
+    <button data-do="otherlimit" aria-pressed="${!LIMITS.includes(limit)}">${LIMITS.includes(limit) ? 'Autre' : limitName(limit)}</button></div></div>`;
 
 function limitDialog() {
   const now = session.limit || 90;
@@ -220,6 +221,8 @@ function leave() {
 
 /* ---------- Accueil ---------- */
 
+const myLevel = () => (LEVELS[store.get('chiffra-niveau')] ? store.get('chiffra-niveau') : 'moyen');
+
 function home(prefill = '') {
   app.classList.remove('game');
   document.title = TITLE;
@@ -235,20 +238,17 @@ function home(prefill = '') {
         <h2>Duel contre l’IA</h2>
         ${saved ? `<button class="primary resume" data-do="resume">Reprendre la partie
           <small>Niveau ${LEVELS[saved.level].toLowerCase()} · ${asked} question${asked > 1 ? 's' : ''} posée${asked > 1 ? 's' : ''}</small></button>` : ''}
-        <div class="row">
-          <select id="level" class="grow" aria-label="Niveau de l’IA">
-            ${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === (saved?.level ?? 'moyen') ? 'selected' : ''}>${v}</option>`).join('')}
-          </select>
-          <button class="${saved ? '' : 'primary'}" data-do="solo">${saved ? 'Nouvelle partie' : 'Jouer'}</button>
-        </div>
+        <div class="seg" role="group" aria-label="Niveau de l’IA">${Object.entries(LEVELS).map(([k, v]) =>
+          `<button data-do="level" data-level="${k}" aria-pressed="${k === myLevel()}">${v}</button>`).join('')}</div>
+        <button class="${saved ? '' : 'primary'} wide" data-do="solo">${saved ? 'Nouvelle partie' : 'Jouer'}</button>
       </div>
       <div class="panel">
         <h2>À deux sur le même téléphone</h2>
-        <button class="primary" data-do="local">Jouer à deux</button>
+        <button class="primary wide" data-do="local">Jouer à deux</button>
       </div>
       <div class="panel">
         <h2>Multijoueur (2 à 4)</h2>
-        <button class="primary" data-do="host">Créer une partie</button>
+        <button class="primary wide" data-do="host">Créer une partie</button>
         <label for="code">Ou rejoindre avec un code</label>
         <div class="row">
           <input id="code" class="grow" maxlength="5" autocapitalize="characters" autocomplete="off" value="${esc(prefill)}" placeholder="ABCDE">
@@ -260,7 +260,7 @@ function home(prefill = '') {
     </div>`;
 }
 
-// Le pseudo n'est demandé qu'au moment de créer ou de rejoindre une partie.
+// Le nom se tape dans le salon ; cette fenêtre ne sert qu'à reprendre sa place dans une partie commencée.
 let afterName = null;
 function askName(title, button, then) {
   afterName = then;
@@ -268,7 +268,7 @@ function askName(title, button, then) {
   modal.innerHTML = `
     <form id="name-form">
       <h2>${esc(title)}</h2>
-      <label for="name">Ton pseudo</label>
+      <label for="name">Ton nom</label>
       <input id="name" maxlength="16" required autofocus autocomplete="nickname" enterkeyhint="go" value="${esc(store.get('chiffra-name') ?? '')}">
       <div class="row spread" style="margin-top:14px">
         <button type="button" class="ghost" data-do="close">Annuler</button>
@@ -278,7 +278,7 @@ function askName(title, button, then) {
   if (!modal.open) modal.showModal();
 }
 
-const askToJoin = code => askName(`Rejoindre la partie ${code}`, 'Rejoindre', name => startGuest(name, code));
+const askPlace = code => askName(`Reprendre ta place dans la partie ${code}`, 'Reprendre', name => startGuest(name, code));
 
 /* ---------- Solo ---------- */
 
@@ -500,19 +500,26 @@ function hostReceive(conn, msg) {
       // Page rouverte dans un nouvel onglet : le même pseudo reprend sa place restée libre.
       const name = cleanName(msg.name).toLowerCase();
       seat = session.seats.findIndex((s, i) => i > 0 && s.name.toLowerCase() === name && !session.conns.get(s.token)?.open);
-      if (seat < 0) return conn.send({ type: 'refused', reason: 'La partie a déjà commencé. Pour reprendre ta place, attends 10 secondes et utilise le même pseudo.' });
+      if (seat < 0) return conn.send({ type: 'refused', started: true, reason: 'La partie a déjà commencé. Pour reprendre ta place, attends 10 secondes et utilise le même nom.' });
       session.seats[seat].token = token;
     }
     if (seat < 0) {
       if (session.seats.length >= 4) return conn.send({ type: 'refused', reason: 'La partie est complète.' });
       seat = session.seats.push({ token, name: cleanName(msg.name) }) - 1;
     }
+    if (!session.state) session.seats[seat].name = cleanName(msg.name);
     const old = session.conns.get(token);
     session.conns.set(token, conn);
     session.seats[seat].left = false;
     if (old && old !== conn) old.close();
     session.state ? refreshLocal() : lobbyChanged();
     return;
+  }
+  if (msg.type === 'name' && !session.state) {
+    const seat = session.seats.find(s => session.conns.get(s.token) === conn);
+    if (!seat) return;
+    seat.name = cleanName(msg.name);
+    return lobbyChanged();
   }
   if (msg.type === 'action' && session.state) {
     // Le siège vient de la connexion, jamais du message.
@@ -526,6 +533,9 @@ function hostReceive(conn, msg) {
     }
   }
 }
+
+// Sans nom choisi, on est « Joueur 2 » selon sa place.
+const seatNames = () => session.seats.map((s, i) => s.name || `Joueur ${i + 1}`);
 
 function lobbyChanged() {
   saveHost();
@@ -541,16 +551,18 @@ function broadcast() {
     if (session.state) {
       conn.send({ type: 'state', code: session.code, left: timeLeft(), view: { ...viewFor(session.state, i), limit: session.limit, round: session.round, wins: winsList(), away: awayList() } });
     } else {
-      conn.send({ type: 'lobby', code: session.code, names: session.seats.map(s => s.name), limit: session.limit });
+      conn.send({ type: 'lobby', code: session.code, names: seatNames(), me: i, limit: session.limit });
     }
   });
 }
 
 function hostStartGame() {
+  if (!session.state) rename();
   // On ne garde que les joueurs réellement connectés.
   session.seats = session.seats.filter((s, i) => i === 0 || session.conns.get(s.token)?.open);
   if (session.seats.length < 2) return toast('Il faut au moins 2 joueurs.');
-  session.state = createGame(session.seats.map(s => s.name));
+  seatNames().forEach((name, i) => { session.seats[i].name = name; });
+  session.state = createGame(seatNames());
   session.round = Date.now();
   modal.close();
   refreshLocal();
@@ -563,8 +575,9 @@ function startGuest(name, code) {
   store.set('chiffra-guest', { code, name }, sessionStorage);
   history.replaceState(null, '', `?code=${code}`);
   me.status = 'connecting';
+  me.hello = { type: 'hello', v: PROTOCOL, token: myToken(), name };
   me.net = joinRoom(code, {
-    hello: { type: 'hello', v: PROTOCOL, token: myToken(), name },
+    hello: me.hello,
     onWays: ways => showWays(me, ways),
     onStatus: status => {
       if (session !== me) return;
@@ -587,6 +600,7 @@ function startGuest(name, code) {
       if (session !== me) return;
       if (msg.type === 'lobby') {
         me.names = msg.names;
+        me.seat = msg.me;
         me.limit = msg.limit;
         me.view = null;
         render();
@@ -602,6 +616,7 @@ function startGuest(name, code) {
       } else if (msg.type === 'refused') {
         store.del('chiffra-guest', sessionStorage);
         leave();
+        if (msg.started) askPlace(code);
         toast(msg.reason);
       }
     },
@@ -655,47 +670,92 @@ const versionText = () => {
 
 const GUEST_STATUS = {
   connecting: 'Connexion… cela peut prendre une vingtaine de secondes.',
-  open: 'En attente de l’hôte…',
+  open: 'L’hôte lancera la partie quand tout le monde sera là.',
   lost: 'Connexion perdue, reconnexion…',
   notfound: 'Partie introuvable. Vérifie le code et que l’hôte a bien la page ouverte. Nouvel essai…',
   blocked: 'Liaison bloquée par le réseau. Nouvel essai…',
   offline: 'Pas de connexion Internet ? Nouvel essai…',
 };
 
-function lobby() {
-  const host = session.mode === 'host';
-  const names = host ? session.seats.map(s => s.name) : session.names;
+function inviteHtml() {
   const url = `${location.origin}${location.pathname}?code=${session.code}`;
   let qr = '';
-  if (host && session.ready && window.qrcode) {
+  if (window.qrcode) {
     const q = window.qrcode(0, 'M');
     q.addData(url);
     q.make();
     qr = `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`;
   }
-  app.innerHTML = `
-    <div class="narrow">
-      <div class="panel" style="text-align:center">
-        <h2>Code de la partie</h2>
-        <div class="code">${esc(session.code)}</div>
-        ${host ? (session.ready ? `${qr}<div class="row" style="justify-content:center">
-          ${navigator.share ? `<button class="primary" data-do="share" data-url="${esc(url)}">Partager</button>` : ''}
-          <button class="ghost" data-do="copy" data-url="${esc(url)}">Copier le lien</button></div>` : '<p>Ouverture de la partie…</p>') : ''}
-        ${host && isLocalOnly() ? '<p class="hint">⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir. Utilise la version en ligne.</p>' : ''}
-      </div>
-      <div class="panel">
-        <h2>Joueurs</h2>
-        ${names ? names.map((n, i) => `<p>${i === 0 ? '👑 ' : '👤 '}${esc(n)}</p>`).join('') : '<p>Connexion à l’hôte…</p>'}
-        ${host
-          ? `<button class="primary" data-do="start" ${names.length < 2 ? 'disabled' : ''}>Lancer la partie (${names.length}/4)</button>`
-          : `<p class="sub">${GUEST_STATUS[session.status]}</p>`}
-        ${!host && names ? `<p class="hint">Temps par tour : ${session.limit ? limitName(session.limit) : 'sans limite'}.</p>` : ''}
-      </div>
-      ${host ? `<div class="panel">${limitHtml(session.limit ?? 0)}
-        <p class="hint">Quand le temps est écoulé, le tour passe au joueur suivant.</p></div>` : ''}
-      <button class="ghost" data-do="leave">Quitter</button>
-      <p class="hint diag"><span id="ways">${waysText(session.ways)}</span><br>${versionText()}</p>
-    </div>`;
+  return `${isLocalOnly() ? '<p class="hint">⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir. Utilise la version en ligne.</p>' : ''}
+    ${qr}
+    <p>Scanne ce code avec l’appareil photo de l’autre téléphone.</p>
+    <p class="or">ou entre ce code dans « Rejoindre »</p>
+    <div class="code">${esc(session.code)}</div>
+    <div class="row">
+      ${navigator.share ? `<button class="primary grow" data-do="share" data-url="${esc(url)}">Partager</button>` : ''}
+      <button class="grow" data-do="copy" data-url="${esc(url)}">Copier le lien</button></div>`;
+}
+
+// Le salon n'est construit qu'une fois, puis mis à jour par morceaux : on peut taper son nom sans être interrompu.
+function lobby() {
+  const host = session.mode === 'host';
+  const key = `${session.mode}-${session.code}`;
+  if (app.querySelector('.lobby')?.dataset.key !== key) {
+    app.innerHTML = `
+      <header class="bar"><button class="back" data-do="leave" aria-label="Accueil">‹</button><h1>${host ? 'Créer une partie' : `Partie ${esc(session.code)}`}</h1></header>
+      <section class="lobby ${host ? 'hosting' : ''}" data-key="${esc(key)}">
+        ${host ? `<div class="part invite">${inviteHtml()}</div>` : ''}
+        <div class="part">
+          <div class="roster"></div>
+          <div class="name"><label for="lobby-name">Ton nom</label>
+            <input id="lobby-name" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="done" value="${esc(host ? session.seats[0].name : session.hello.name)}"></div>
+          ${host ? '<button class="primary wide last" data-do="start"></button>' : ''}
+          <p class="hint last lobby-status" role="status"></p>
+        </div>
+        ${host ? `<div class="part"><div class="limit-box"></div>
+          <p class="hint">Quand le temps est écoulé, le tour passe au joueur suivant.</p></div>` : ''}
+      </section>
+      <p class="hint diag"><span id="ways">${waysText(session.ways)}</span><br>${versionText()}</p>`;
+    window.scrollTo(0, 0);
+  }
+  const names = host ? seatNames() : session.names;
+  const seat = host ? 0 : session.seat;
+  const put = (sel, html) => {
+    const el = app.querySelector(sel);
+    if (el.shown !== html) el.innerHTML = el.shown = html;
+  };
+  put('.roster', `<h2>Joueurs${names ? ` (${names.length} sur 4)` : ''}</h2>
+    <ol>${(names ?? []).map((n, i) => `<li><b>${esc(n)}</b>${i === 0 ? '<span>hôte</span>' : ''}${i === seat ? '<span>toi</span>' : ''}</li>`).join('')}</ol>`);
+  app.querySelector('#lobby-name').placeholder = `Joueur ${(seat ?? 1) + 1}`;
+  if (host) {
+    const focused = app.querySelector('.limit-box').contains(document.activeElement);
+    put('.limit-box', limitHtml(session.limit ?? 0));
+    if (focused && !app.contains(document.activeElement)) app.querySelector('.limit-box [aria-pressed=true]').focus();
+    put('.lobby-status', session.ready ? '' : 'Ouverture de la partie…');
+    put('[data-do=start]', names.length < 2 ? 'Encore 1 joueur pour commencer' : 'Lancer la partie');
+    app.querySelector('[data-do=start]').disabled = names.length < 2;
+  } else {
+    put('.lobby-status', `${GUEST_STATUS[session.status]}${names ? `<br>Temps par tour : ${session.limit ? limitName(session.limit) : 'sans limite'}.` : ''}`);
+  }
+}
+
+// Nom tapé dans le salon : gardé pour la prochaine fois et montré aux autres.
+let renameTimer;
+function rename() {
+  clearTimeout(renameTimer);
+  const el = document.getElementById('lobby-name');
+  if (!el || !session || session.view) return;
+  const name = cleanName(el.value);
+  store.set('chiffra-name', name);
+  if (session.mode === 'host') {
+    if (session.seats[0].name === name) return;
+    session.seats[0].name = name;
+    lobbyChanged();
+  } else if (session.hello.name !== name) {
+    session.hello.name = name; // sert aussi aux reconnexions
+    store.set('chiffra-guest', { code: session.code, name }, sessionStorage);
+    session.net.send({ type: 'name', name });
+  }
 }
 
 // En fin de duel sur un seul téléphone, les deux regardent : « Toi » ne désigne plus personne.
@@ -1148,9 +1208,12 @@ function rulesDialog() {
 
 const actions = {
   solo: () => {
-    const level = document.getElementById('level').value;
     if (savedSolo() && !confirm('Abandonner la partie en cours contre l’IA ? Elle sera remplacée par la nouvelle.')) return;
-    startSolo('Toi', level);
+    startSolo('Toi', myLevel());
+  },
+  level: el => {
+    store.set('chiffra-niveau', el.dataset.level);
+    for (const b of app.querySelectorAll('[data-level]')) b.setAttribute('aria-pressed', b === el);
   },
   resume: resumeSolo,
   local: localDialog,
@@ -1160,11 +1223,11 @@ const actions = {
     render();
     window.scrollTo(0, 0);
   },
-  host: () => askName('Créer une partie', 'Créer la partie', name => startHost(name)),
+  host: () => startHost(myName()),
   join: () => {
     const code = document.getElementById('code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{5}$/.test(code)) return toast('Le code contient 5 caractères.');
-    askToJoin(code);
+    startGuest(myName(), code);
   },
   limit: el => setLimit(Number(el.dataset.s)),
   otherlimit: limitDialog,
@@ -1298,7 +1361,7 @@ modal.addEventListener('submit', e => {
   if (e.target.id !== 'name-form') return;
   e.preventDefault();
   const name = document.getElementById('name').value.trim();
-  if (!name) return toast('Entre un pseudo.');
+  if (!name) return toast('Entre un nom.');
   store.set('chiffra-name', name);
   modal.close();
   afterName(cleanName(name));
@@ -1311,7 +1374,15 @@ modal.addEventListener('click', e => {
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) modal.close();
 });
 
+document.addEventListener('change', e => e.target.id === 'lobby-name' && rename());
+document.addEventListener('keydown', e => e.target.id === 'lobby-name' && e.key === 'Enter' && e.target.blur());
+
 document.addEventListener('input', e => {
+  if (e.target.id === 'lobby-name') {
+    clearTimeout(renameTimer);
+    renameTimer = setTimeout(rename, 400);
+    return;
+  }
   const { cell, memo } = e.target.dataset;
   if (!session?.view || (!cell && !memo)) return;
   const n = notes();
@@ -1330,11 +1401,8 @@ const savedGuest = store.get('chiffra-guest', sessionStorage);
 if (savedHost && !linkCode) startHost(null, savedHost);
 else if (savedLocal && !linkCode) resumeLocal(savedLocal);
 else if (savedGuest && savedGuest.code === linkCode) startGuest(savedGuest.name, linkCode);
-else {
-  home(linkCode);
-  // Arrivée par QR code ou par lien : il ne manque que le pseudo.
-  if (/^[A-Z0-9]{5}$/.test(linkCode)) askToJoin(linkCode);
-}
+else if (/^[A-Z0-9]{5}$/.test(linkCode)) startGuest(myName(), linkCode); // QR code ou lien
+else home(linkCode);
 
 // Rotation de l'écran ou changement de taille : adapter la saisie du carnet.
 touch.addEventListener('change', render);
