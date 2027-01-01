@@ -1,5 +1,5 @@
 import {
-  createGame, applyAction, viewFor, formatAnswer, fullDeck, sortTiles, handSize,
+  createGame, applyAction, skipTurn, lastTurn, viewFor, formatAnswer, fullDeck, sortTiles, handSize,
   QUESTION_BY_ID, LETTERS, COLOR_NAMES,
 } from './engine.js';
 import { chooseAction } from './ai.js';
@@ -106,10 +106,73 @@ function announceTurn(v) {
   document.title = mine ? `🔔 À toi ! — ${TITLE}` : TITLE;
   if (mine && session.announced !== key && session.mode !== 'solo' && alertsOn()) playAlert();
   session.announced = key;
+  const last = v.log.at(-1);
+  const skipped = last?.type === 'skip' && last.player === v.me ? `${v.round}:${v.log.length}` : null;
+  if (skipped && session.skipSeen !== skipped) toast('Temps écoulé : ton tour est passé.');
+  session.skipSeen = skipped;
 }
+
+/* ---------- Temps par tour ---------- */
+
+const LIMITS = [0, 30, 60, 120, 180]; // secondes ; 0 : sans limite
+const limitName = s => (!s ? 'Sans' : s < 60 ? `${s} s` : `${s / 60} min`);
+const limitHtml = limit => `<div class="limit"><h2 id="limit-title">Temps par tour</h2>
+  <div class="seg" role="group" aria-labelledby="limit-title">${LIMITS.map(s =>
+    `<button data-do="limit" data-s="${s}" aria-pressed="${s === limit}">${limitName(s)}</button>`).join('')}</div></div>`;
+
+// Identifie le tour chronométré par l'hôte, ou null. Le dernier tour ne l'est pas, sauf si le joueur
+// est absent. Le temps s'arrête aussi quand personne n'a joué pendant deux tours de table.
+function clockKey() {
+  const { state: s, limit, round, seats } = session;
+  if (!limit || !s || s.over) return null;
+  if (lastTurn(s) && !awayList()[s.turn]) return null;
+  const recent = s.log.slice(-2 * seats.length);
+  if (recent.length === 2 * seats.length && recent.every(e => e.type === 'skip')) return null;
+  return `${round}:${s.log.length}`;
+}
+
+function syncClock() {
+  const key = clockKey();
+  if (key === (session.clock?.key ?? null)) return;
+  clearTimeout(session.clock?.timer);
+  session.clock = key && { key };
+  if (key) runClock();
+}
+
+function runClock() {
+  const me = session;
+  const { clock } = me;
+  const ms = me.limit * 1000;
+  // Un coup d'invité parti à temps peut arriver un peu tard.
+  const grace = me.state.turn === 0 ? 0 : 1500;
+  clock.end = Date.now() + ms;
+  clock.timer = setTimeout(() => {
+    if (session !== me || me.clock !== clock) return;
+    // Réveil très tardif : l'appareil dormait et personne ne pouvait jouer, on redonne le temps.
+    if (Date.now() > clock.end + grace + 3000) runClock();
+    else me.state = skipTurn(me.state);
+    refreshLocal();
+  }, ms + grace);
+}
+
+const timeLeft = () => (session?.clock && !session.hostLeft ? Math.max(0, session.clock.end - Date.now()) : null);
+
+// Met à jour le temps affiché sans redessiner la partie.
+function tickClock() {
+  const el = app.querySelector('.clock');
+  if (!el) return;
+  const left = timeLeft();
+  const s = Math.ceil(left / 1000);
+  el.textContent = left === null ? '' : `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  app.querySelector('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / session.view.limit / 10)}%`;
+  el.parentElement.classList.toggle('late', left !== null && s <= 10);
+}
+setInterval(tickClock, 250);
 
 function leave() {
   clearTimeout(session?.aiTimer);
+  clearTimeout(session?.clock?.timer);
+  logFilter = 'all';
   session?.net?.destroy();
   if (session?.mode === 'host') store.del(HOST_KEY, sessionStorage);
   if (session?.mode === 'local') store.del(LOCAL_KEY, sessionStorage);
@@ -227,7 +290,7 @@ function handOver() {
   session.seat = session.state.turn;
   session.hidden = true;
   tab = 'cards';
-  onlyMine = false;
+  logFilter = 'all';
   modal.close();
   refreshLocal();
   window.scrollTo(0, 0);
@@ -285,7 +348,9 @@ const mySeat = () => (session.mode === 'local' ? session.seat : 0);
 function refreshLocal() {
   const s = session.state;
   countWins();
+  if (session.mode === 'host') syncClock();
   session.view = viewFor(s, mySeat());
+  session.view.limit = session.limit;
   session.view.round = session.round;
   session.view.wins = winsList();
   session.view.away = awayList();
@@ -306,10 +371,12 @@ function refreshLocal() {
 
 /* ---------- Hôte ---------- */
 
+const savedLimit = () => (LIMITS.includes(store.get('chiffra-temps')) ? store.get('chiffra-temps') : 0);
+
 function startHost(name, saved) {
   session = saved
     ? { ...saved, mode: 'host', conns: new Map() }
-    : { mode: 'host', code: newCode(), seats: [{ token: myToken(), name }], state: null, round: 0, conns: new Map() };
+    : { mode: 'host', code: newCode(), seats: [{ token: myToken(), name }], state: null, round: 0, limit: savedLimit(), conns: new Map() };
   const me = session;
   me.ready = false;
   me.net = hostRoom(me.code, {
@@ -340,8 +407,8 @@ function startHost(name, saved) {
 }
 
 function saveHost() {
-  const { code, seats, state, round, counted } = session;
-  store.set(HOST_KEY, { code, seats, state, round, counted }, sessionStorage);
+  const { code, seats, state, round, counted, limit } = session;
+  store.set(HOST_KEY, { code, seats, state, round, counted, limit }, sessionStorage);
 }
 
 function hostReceive(conn, msg) {
@@ -393,9 +460,9 @@ function broadcast() {
     const conn = session.conns.get(seat.token);
     if (!conn?.open) return;
     if (session.state) {
-      conn.send({ type: 'state', code: session.code, view: { ...viewFor(session.state, i), round: session.round, wins: winsList(), away: awayList() } });
+      conn.send({ type: 'state', code: session.code, left: timeLeft(), view: { ...viewFor(session.state, i), limit: session.limit, round: session.round, wins: winsList(), away: awayList() } });
     } else {
-      conn.send({ type: 'lobby', code: session.code, names: session.seats.map(s => s.name) });
+      conn.send({ type: 'lobby', code: session.code, names: session.seats.map(s => s.name), limit: session.limit });
     }
   });
 }
@@ -441,10 +508,12 @@ function startGuest(name, code) {
       if (session !== me) return;
       if (msg.type === 'lobby') {
         me.names = msg.names;
+        me.limit = msg.limit;
         me.view = null;
         render();
       } else if (msg.type === 'state') {
         me.view = msg.view;
+        me.clock = Number.isFinite(msg.left) ? { end: Date.now() + msg.left } : null;
         me.pending = false;
         render();
       } else if (msg.type === 'error') {
@@ -541,7 +610,10 @@ function lobby() {
         ${host
           ? `<button class="primary" data-do="start" ${names.length < 2 ? 'disabled' : ''}>Lancer la partie (${names.length}/4)</button>`
           : `<p class="sub">${GUEST_STATUS[session.status]}</p>`}
+        ${!host && names ? `<p class="hint">Temps par tour : ${session.limit ? limitName(session.limit) : 'sans limite'}.</p>` : ''}
       </div>
+      ${host ? `<div class="panel">${limitHtml(session.limit ?? 0)}
+        <p class="hint">Quand le temps est écoulé, le tour passe au joueur suivant.</p></div>` : ''}
       <button class="ghost" data-do="leave">Quitter</button>
       <p class="hint diag"><span id="ways">${waysText(session.ways)}</span><br>${versionText()}</p>
     </div>`;
@@ -595,28 +667,39 @@ function winsHtml(v) {
     `<span class="${best && v.wins[i] === best ? 'best' : ''}">${nameFor(v, i)} <b>${v.wins[i]}</b></span>`).join(' ')}</p>`;
 }
 
-let onlyMine = false; // filtre des réponses : seulement les questions que j'ai posées
+let logFilter = 'all'; // 'all', 'mine' (mes questions), ou le numéro d'un joueur
+
+// Ce qui renseigne sur les tuiles d'un joueur : ses réponses et, en duel, les propositions sur son code.
+const concerns = (v, e, i) => (e.type === 'ask' ? e.answers.some(a => a.player === i)
+  : e.type === 'guess' && v.players.length === 2 && e.player !== i);
 
 function logHtml(v) {
   const name = i => nameFor(v, i);
   if (!v.log.length) return '<p class="sub">Aucune question pour l’instant.</p>';
-  const mine = v.log.filter(e => e.player === v.me);
-  const shown = onlyMine ? mine : v.log;
-  const filter = shared(v) ? '' : `<div class="log-filter" role="group" aria-label="Filtrer les réponses">
-    <button data-do="logfilter" data-mine="" aria-pressed="${!onlyMine}">Toutes (${v.log.length})</button>
-    <button data-do="logfilter" data-mine="1" aria-pressed="${onlyMine}">Les miennes (${mine.length})</button></div>`;
-  if (!shown.length) return `${filter}<p class="sub">Tu n’as pas encore posé de question.</p>`;
+  const multi = v.players.length > 2;
+  const others = v.players.map((_, i) => i).filter(i => i !== v.me);
+  // En duel, mes questions sont exactement celles qui concernent l'adversaire.
+  const choices = [['all', 'Toutes'], ...(multi ? [['mine', 'Mes questions']] : []),
+    ...[...others, v.me].map(i => [i, `Sur ${i === v.me && !shared(v) ? 'moi' : name(i)}`])];
+  const active = choices.some(([id]) => id === logFilter) ? logFilter : 'all';
+  const pick = id => (id === 'all' ? v.log : v.log.filter(e => (id === 'mine' ? e.player === v.me && e.type !== 'skip' : concerns(v, e, id))));
+  const shown = pick(active);
+  const filter = `<div class="log-filter" role="group" aria-label="Filtrer les réponses">${choices.map(([id, label]) =>
+    `<button data-do="logfilter" data-id="${id}" aria-pressed="${id === active}">${label} (${pick(id).length})</button>`).join('')}</div>`;
+  if (!shown.length) return `${filter}<p class="sub">Rien pour l’instant avec ce filtre.</p>`;
   return `${filter}<ul class="log" tabindex="0" aria-label="Réponses">${[...shown].reverse().map(e => {
     const own = e.player === v.me ? ' class="own"' : '';
+    if (e.type === 'skip') return `<li${own}><b>${name(e.player)}</b> — temps écoulé, tour passé ⏱</li>`;
     if (e.type === 'guess') {
-      const result = v.players.length > 2 && e.player !== v.me
+      const result = multi && e.player !== v.me
         ? (e.correct ? 'a trouvé le code ✅' : 's’est trompé ❌')
         : (e.correct ? ': code exact ✅' : ': code faux ❌');
       return `<li${own}><b>${name(e.player)}</b> — proposition ${result}</li>`;
     }
     const q = QUESTION_BY_ID[e.card];
-    return `<li${own}><div class="q">${name(e.player)} : ${esc(q.text)}</div>${e.answers.map(a =>
-      `<div>${name(a.player)} → <b>${esc(formatAnswer(e.card, a.value, e.choice))}</b></div>`).join('')}</li>`;
+    const answers = typeof active === 'number' ? e.answers.filter(a => a.player === active) : e.answers;
+    return `<li${own}><div class="q">${name(e.player)} : ${esc(q.text)}</div><div class="answers">${answers.map(a =>
+      `<div>${name(a.player)} → <b>${esc(formatAnswer(e.card, a.value, e.choice))}</b></div>`).join('')}</div></li>`;
   }).join('')}</ul>`;
 }
 
@@ -796,8 +879,9 @@ function game() {
       </div>
     </div>
     ${bannerHtml(v)}
-    <div class="status ${status.mine ? 'mine' : ''}">${status.text}</div>
+    <div class="status ${status.mine ? 'mine' : ''}">${status.text}<span class="clock" role="timer"></span><i class="clockbar"></i></div>
     ${session.mode === 'local' && !v.over && !myTurn ? `<button class="primary hand-over" data-do="handover">📱 Passer le téléphone à ${esc(v.players[v.turn].name)}</button>` : ''}
+    ${v.over && session.mode === 'host' ? `<div class="panel end-limit">${limitHtml(session.limit ?? 0)}</div>` : ''}
     ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
       ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
@@ -843,6 +927,7 @@ function render() {
     passScreen();
   } else if (session.view) {
     game();
+    tickClock();
     announceTurn(session.view);
   } else {
     document.title = TITLE;
@@ -996,6 +1081,13 @@ const actions = {
     if (!/^[A-Z0-9]{5}$/.test(code)) return toast('Le code contient 5 caractères.');
     askToJoin(code);
   },
+  limit: el => {
+    session.limit = Number(el.dataset.s);
+    store.set('chiffra-temps', session.limit);
+    if (!session.state) return lobbyChanged();
+    saveHost();
+    render();
+  },
   start: hostStartGame,
   again: () => (session.mode === 'host' ? hostStartGame() : newRound()),
   leave: () => {
@@ -1027,7 +1119,7 @@ const actions = {
     guessDialog();
   },
   logfilter: el => {
-    onlyMine = el.dataset.mine === '1';
+    logFilter = /^\d$/.test(el.dataset.id) ? Number(el.dataset.id) : el.dataset.id;
     app.querySelectorAll('.log, .area-log').forEach(x => x.scrollTo(0, 0));
     render();
   },

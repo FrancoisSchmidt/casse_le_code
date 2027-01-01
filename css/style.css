@@ -84,7 +84,7 @@ button.card:disabled { opacity: .75; }
 
 .board {
   display: grid; gap: 12px; align-items: start;
-  grid-template: "cards cards" auto "notes hand" auto "notes log" 1fr / minmax(0, 1fr) 340px;
+  grid-template: "cards cards" auto "hand log" auto "notes log" 1fr / minmax(0, 1.25fr) minmax(360px, 1fr);
 }
 .board .panel { margin: 0; }
 .area-cards { grid-area: cards; }
@@ -98,9 +98,11 @@ button.card:disabled { opacity: .75; }
 .log li { border-bottom: 1px solid #ffffff18; padding: 8px 10px; border-left: 4px solid transparent; }
 .log li.own { background: #ffb62722; border-left-color: var(--accent); }
 .log li.own .q { color: var(--text); }
-.log-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
-.log-filter button { padding: 8px 4px; font-size: .9rem; background: #0d1730; color: var(--muted); }
+.log-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.log-filter button { flex: 1 1 auto; padding: 8px 10px; font-size: .9rem; background: #0d1730; color: var(--muted); }
 .log-filter [aria-pressed=true] { background: var(--panel2); color: var(--accent); }
+/* Les réponses d'une même question côte à côte */
+.answers { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .log b { color: var(--accent); }
 .log .q { color: var(--muted); font-size: .9rem; }
 
@@ -361,10 +363,23 @@ figcaption b { color: var(--accent); }
 /* Ordinateur : la partie remplit la fenêtre, et les réponses prennent la place restante */
 @media (min-width: 901px) and (min-height: 501px) {
   .game { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
-  .game .board { flex: 1; grid-template-rows: auto auto minmax(260px, 1fr); }
+  main.game { max-width: 1500px; }
+  .game .board { flex: 1; }
+  /* Mes tuiles en bandeau, pour laisser toute la hauteur aux réponses */
+  .game .area-hand { display: flex; align-items: center; gap: 12px; }
+  .game .area-hand h2 { display: none; }
+  .game .area-hand .screen { flex: 1; }
+  .game .area-hand > button { margin: 0; }
+  .game .area-hand .tiles { flex-wrap: nowrap; }
+  .game .area-hand .slot { flex: 0 1 46px; }
+  .game .area-hand .tile { width: 100%; height: 58px; font-size: 1.7rem; }
   .game .area-notes { align-self: start; }
-  /* contain : une longue liste défile au lieu d'allonger la page */
-  .game .area-log { contain: size; align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
+  .game .market { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+  /* Hauteur calée sur la fenêtre : la liste défile, et reste visible quand on descend dans le carnet */
+  .game .area-log {
+    display: flex; flex-direction: column; position: sticky; top: 16px;
+    height: max(400px, calc(100vh - 340px)); height: max(400px, calc(100dvh - 340px));
+  }
   .game .log { flex: 1; min-height: 0; max-height: none; }
   .game .log li:last-child { border-bottom: 0; }
 }
@@ -394,3 +409,17 @@ figcaption b { color: var(--accent); }
   .pass .primary { padding: 12px; }
   .game > .hand-over { width: var(--side); padding: 8px; margin-bottom: 6px; font-size: .88rem; line-height: 1.2; }
 }
+
+/* Temps par tour : réglage, puis secondes et barre qui se vide */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.seg button { padding: 9px 2px; font-size: .9rem; white-space: nowrap; background: #0d1730; color: var(--muted); }
+.seg [aria-pressed=true] { background: var(--accent); color: #241a02; }
+.end-limit { width: 100%; max-width: 440px; margin: 0 auto 12px; }
+.status { position: relative; overflow: hidden; }
+.clock { margin-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clock:empty { display: none; }
+.clockbar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width .25s linear; }
+.status.mine .clockbar { background: #241a02; }
+.status.late .clock { color: var(--bad); }
+.status.mine.late .clock { background: #b3201c; color: #fff; border-radius: 6px; padding: 0 8px; }
+.status.late .clockbar, .status.mine.late .clockbar { background: #d92d28; }

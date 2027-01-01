@@ -214,6 +214,21 @@ export function applyAction(state, player, action) {
   throw new Error('Action inconnue.');
 }
 
+// Dernier tour : plus que cette chance de trouver le code.
+export const lastTurn = s => s.lastChance || s.players.some(p => p.won);
+
+// Temps écoulé : le tour passe sans rien jouer. Réservé à l'hôte, ce n'est pas une action de joueur.
+export function skipTurn(state) {
+  if (state.over) return state;
+  const s = structuredClone(state);
+  const player = s.turn;
+  s.log.push({ type: 'skip', player });
+  if (s.players.length > 2) advanceMulti(s);
+  else if (s.lastChance) finish(s, [1 - player], 'Le premier code percé l’emporte.');
+  else s.turn = 1 - player;
+  return s;
+}
+
 // Ce qu'un joueur a le droit de voir.
 export function viewFor(state, me) {
   const { hands, center, deck, ...pub } = state;

@@ -121,6 +121,10 @@ export function rulesHtml() {
       </ul>
       <p>Dans tous les cas, si la dernière carte Question est jouée, la partie s’arrête sans vainqueur.</p>`)}
 
+    ${section('⏱ Le temps par tour', `
+      <p>En multijoueur, l’hôte peut limiter le temps de chaque tour dans le salon. Le temps écoulé, le tour passe au joueur suivant.</p>
+      <p>Quand il ne te reste qu’une dernière chance de trouver le code, ton tour n’est pas chronométré.</p>`)}
+
     ${section('📝 Le carnet de notes', `
       <p>Le carnet est privé : personne d’autre ne le voit. Sous chaque chiffre, les pastilles indiquent les couleurs possibles.</p>
       ${figure(`<div class="note-demo">
