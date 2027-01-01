@@ -6,13 +6,13 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 
 ## Modes
 
-- **Duel contre l'IA** : trois niveaux.
+- **Duel contre l'IA** : trois niveaux. On peut revenir à l'accueil et reprendre la partie plus tard, sur le même appareil et le même navigateur.
 - **À deux sur le même téléphone** : chacun joue à son tour, avec un écran d'attente qui cache les codes et un carnet par joueur. Aucune connexion entre appareils.
 - **Multijoueur (2 à 4)** : l'hôte crée la partie, les autres scannent le QR code ou tapent le code à 5 caractères.
 
 ## Temps par tour
 
-En multijoueur, l'hôte choisit dans le salon (ou en fin de manche) : sans limite, 30 s, 1, 2 ou 3 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Le temps s'arrête si personne ne joue pendant deux tours de table.
+En multijoueur, l'hôte choisit dans le salon (ou en fin de manche) : sans limite, 30 s, 1, 2 ou 3 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Le temps s'arrête si personne ne joue pendant deux tours de table.
 
 ## Mise en ligne sur GitHub Pages
 

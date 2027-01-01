@@ -10,6 +10,7 @@ const app = document.getElementById('app');
 const modal = document.getElementById('modal');
 const HOST_KEY = 'chiffra-host';
 const LOCAL_KEY = 'chiffra-duo';
+const SOLO_KEY = 'chiffra-solo';
 const LEVELS = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' };
 
 const store = {
@@ -115,10 +116,45 @@ function announceTurn(v) {
 /* ---------- Temps par tour ---------- */
 
 const LIMITS = [0, 30, 60, 120, 180]; // secondes ; 0 : sans limite
-const limitName = s => (!s ? 'Sans' : s < 60 ? `${s} s` : `${s / 60} min`);
+const LIMIT_MIN = 10;
+const LIMIT_MAX = 3600;
+const validLimit = s => s === 0 || (Number.isInteger(s) && s >= LIMIT_MIN && s <= LIMIT_MAX);
+const limitName = s => (!s ? 'Sans' : s < 60 ? `${s} s`
+  : `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, '0')}` : ''}`);
 const limitHtml = limit => `<div class="limit"><h2 id="limit-title">Temps par tour</h2>
   <div class="seg" role="group" aria-labelledby="limit-title">${LIMITS.map(s =>
-    `<button data-do="limit" data-s="${s}" aria-pressed="${s === limit}">${limitName(s)}</button>`).join('')}</div></div>`;
+    `<button data-do="limit" data-s="${s}" aria-pressed="${s === limit}">${limitName(s)}</button>`).join('')}
+    <button data-do="otherlimit" aria-pressed="${!LIMITS.includes(limit)}">${LIMITS.includes(limit) ? 'Autre…' : `${limitName(limit)} ✎`}</button></div></div>`;
+
+function limitDialog() {
+  const now = session.limit || 90;
+  modal.dataset.kind = 'name';
+  modal.innerHTML = `
+    <form id="limit-form">
+      <h2>Temps par tour</h2>
+      <p class="hint">De ${LIMIT_MIN} secondes à ${LIMIT_MAX / 60} minutes.</p>
+      <div class="row">
+        <div class="grow"><label for="limit-min">Minutes</label>
+          <input id="limit-min" type="number" inputmode="numeric" min="0" max="${LIMIT_MAX / 60}" value="${Math.floor(now / 60)}"></div>
+        <div class="grow"><label for="limit-sec">Secondes</label>
+          <input id="limit-sec" type="number" inputmode="numeric" min="0" max="59" value="${now % 60}"></div>
+      </div>
+      <p class="form-error" role="alert"></p>
+      <div class="row spread" style="margin-top:14px">
+        <button type="button" class="ghost" data-do="close">Annuler</button>
+        <button class="primary">Valider</button>
+      </div>
+    </form>`;
+  if (!modal.open) modal.showModal();
+}
+
+function setLimit(seconds) {
+  session.limit = seconds;
+  store.set('chiffra-temps', seconds);
+  if (!session.state) return lobbyChanged();
+  saveHost();
+  render();
+}
 
 // Identifie le tour chronométré par l'hôte, ou null. Le dernier tour ne l'est pas, sauf si le joueur
 // est absent. Le temps s'arrête aussi quand personne n'a joué pendant deux tours de table.
@@ -188,6 +224,8 @@ function home(prefill = '') {
   app.classList.remove('game');
   document.title = TITLE;
   syncWakeLock();
+  const saved = savedSolo();
+  const asked = saved?.state.log.filter(e => e.type === 'ask').length;
   app.innerHTML = `
     <h1>Casse le code</h1>
     <p class="sub">Perce le code avant les autres.<br>
@@ -195,11 +233,13 @@ function home(prefill = '') {
     <div class="narrow">
       <div class="panel">
         <h2>Duel contre l’IA</h2>
+        ${saved ? `<button class="primary resume" data-do="resume">Reprendre la partie
+          <small>Niveau ${LEVELS[saved.level].toLowerCase()} · ${asked} question${asked > 1 ? 's' : ''} posée${asked > 1 ? 's' : ''}</small></button>` : ''}
         <div class="row">
           <select id="level" class="grow" aria-label="Niveau de l’IA">
-            ${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === 'moyen' ? 'selected' : ''}>${v}</option>`).join('')}
+            ${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === (saved?.level ?? 'moyen') ? 'selected' : ''}>${v}</option>`).join('')}
           </select>
-          <button class="primary" data-do="solo">Jouer</button>
+          <button class="${saved ? '' : 'primary'}" data-do="solo">${saved ? 'Nouvelle partie' : 'Jouer'}</button>
         </div>
       </div>
       <div class="panel">
@@ -244,8 +284,43 @@ const askToJoin = code => askName(`Rejoindre la partie ${code}`, 'Rejoindre', na
 
 function startSolo(name, level) {
   session = { mode: 'solo', level, names: [name, `IA (${LEVELS[level]})`], wins: [0, 0], wrong: [] };
+  enterSolo();
   newRound();
 }
+
+// La partie contre l'IA reste enregistrée sur l'appareil jusqu'à sa fin, même navigateur fermé.
+function saveSolo() {
+  const { level, names, wins, wrong, state, round, counted } = session;
+  if (state.over) store.del(SOLO_KEY);
+  else store.set(SOLO_KEY, { level, names, wins, wrong, state, round, counted });
+}
+
+function savedSolo() {
+  const s = store.get(SOLO_KEY);
+  return s?.state?.log && !s.state.over && LEVELS[s.level] ? s : null;
+}
+
+function resumeSolo() {
+  const saved = savedSolo();
+  if (!saved) return home();
+  session = { ...saved, mode: 'solo' };
+  tab = 'cards';
+  enterSolo();
+  try {
+    refreshLocal();
+  } catch (e) { // enregistrement illisible, par exemple après un changement de version
+    console.error(e);
+    store.del(SOLO_KEY);
+    leave();
+    toast('Cette partie ne peut plus être reprise.');
+  }
+}
+
+// Le bouton retour du téléphone ramène à l'accueil au lieu de quitter le site.
+function enterSolo() {
+  if (!history.state?.solo) history.pushState({ solo: true }, '');
+}
+window.addEventListener('popstate', () => session?.mode === 'solo' && leave());
 
 /* ---------- À deux sur le même téléphone ---------- */
 
@@ -356,6 +431,7 @@ function refreshLocal() {
   session.view.away = awayList();
   if (session.mode === 'host') broadcast();
   if (session.mode === 'local') saveLocal();
+  if (session.mode === 'solo') saveSolo();
   render();
   if (session.mode === 'solo' && !s.over && s.turn === 1) {
     const me = session;
@@ -371,7 +447,10 @@ function refreshLocal() {
 
 /* ---------- Hôte ---------- */
 
-const savedLimit = () => (LIMITS.includes(store.get('chiffra-temps')) ? store.get('chiffra-temps') : 0);
+const savedLimit = () => {
+  const s = store.get('chiffra-temps');
+  return validLimit(s) ? s : 0;
+};
 
 function startHost(name, saved) {
   session = saved
@@ -707,13 +786,14 @@ function logHtml(v) {
 
 // Sur un seul téléphone, chacun a son propre carnet.
 const noteKey = () => `chiffra-carnet-${session.mode}${session.mode === 'local' ? `-${session.seat}` : ''}`;
+const noteArea = () => (session.mode === 'solo' ? localStorage : sessionStorage); // suit la partie enregistrée
 function notes() {
   const v = session.view;
-  let n = store.get(noteKey(), sessionStorage);
+  let n = store.get(noteKey(), noteArea());
   if (!n || n.round !== v.round) n = { round: v.round, marks: {}, cells: {}, colors: {}, memos: {} };
   return n;
 }
-const saveNotes = n => store.set(noteKey(), n, sessionStorage);
+const saveNotes = n => store.set(noteKey(), n, noteArea());
 
 // Cycle d'une marque : rien → première → seconde → rien.
 function cycle(marks, key, first, second) {
@@ -871,7 +951,7 @@ function game() {
   const canRestart = session.mode !== 'guest';
   app.innerHTML = `
     <div class="row spread" style="margin-bottom:8px">
-      <button class="ghost" data-do="leave">Quitter</button>
+      <button class="ghost" data-do="leave">${session.mode === 'solo' ? '‹ Accueil' : 'Quitter'}</button>
       <strong><span class="game-name ${session.code ? 'with-code' : ''}">Casse le code${session.code ? ' · ' : ''}</span>${esc(session.code ?? '')}</strong>
       <div class="row head-right">
         ${offline() ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Alerte quand c’est mon tour" title="Alerte quand c’est mon tour">${alertsOn() ? '🔔' : '🔕'}</button>`}
@@ -1067,7 +1147,12 @@ function rulesDialog() {
 /* ---------- Événements ---------- */
 
 const actions = {
-  solo: () => startSolo('Toi', document.getElementById('level').value),
+  solo: () => {
+    const level = document.getElementById('level').value;
+    if (savedSolo() && !confirm('Abandonner la partie en cours contre l’IA ? Elle sera remplacée par la nouvelle.')) return;
+    startSolo('Toi', level);
+  },
+  resume: resumeSolo,
   local: localDialog,
   handover: handOver,
   reveal: () => {
@@ -1081,16 +1166,13 @@ const actions = {
     if (!/^[A-Z0-9]{5}$/.test(code)) return toast('Le code contient 5 caractères.');
     askToJoin(code);
   },
-  limit: el => {
-    session.limit = Number(el.dataset.s);
-    store.set('chiffra-temps', session.limit);
-    if (!session.state) return lobbyChanged();
-    saveHost();
-    render();
-  },
+  limit: el => setLimit(Number(el.dataset.s)),
+  otherlimit: limitDialog,
   start: hostStartGame,
   again: () => (session.mode === 'host' ? hostStartGame() : newRound()),
   leave: () => {
+    // Contre l'IA, rien n'est perdu : la partie se reprend depuis l'accueil.
+    if (session.mode === 'solo') return history.state?.solo ? history.back() : leave();
     if (session.view && !session.view.over && !session.hostLeft && !confirm('Quitter la partie en cours ?')) return;
     store.del('chiffra-guest', sessionStorage);
     leave();
@@ -1197,6 +1279,16 @@ document.addEventListener('click', e => {
 });
 
 modal.addEventListener('submit', e => {
+  if (e.target.id === 'limit-form') {
+    e.preventDefault();
+    const seconds = Number(document.getElementById('limit-min').value) * 60 + Number(document.getElementById('limit-sec').value);
+    if (!seconds || !validLimit(seconds)) {
+      modal.querySelector('.form-error').textContent = `Choisis entre ${LIMIT_MIN} secondes et ${LIMIT_MAX / 60} minutes.`;
+      return;
+    }
+    modal.close();
+    return setLimit(seconds);
+  }
   if (e.target.id === 'local-form') {
     e.preventDefault();
     const typed = [0, 1].map(i => document.getElementById(`duo-${i}`).value.trim().slice(0, 16));
