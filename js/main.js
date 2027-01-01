@@ -238,7 +238,7 @@ function leave() {
 const myLevel = () => (LEVELS[store.get('chiffra-niveau')] ? store.get('chiffra-niveau') : 'moyen');
 
 function home(prefill = '') {
-  app.classList.remove('game');
+  app.classList.remove('game', 'playing', 'many');
   document.title = TITLE;
   syncWakeLock();
   const saved = savedSolo();
@@ -910,10 +910,15 @@ function fitsNote(n, key, t) {
 const colorTitle = (c, state) =>
   `${COLOR_NAMES[c]} : ${{ maybe: 'possible', no: 'exclu' }[state] ?? 'non noté'}`;
 
+let memoRow = 'c'; // ligne du carnet dont les indices sont ouverts sur téléphone
+
 function notesHtml(v) {
   const n = notes();
   const multi = v.players.length > 2;
   const cols = LETTERS.slice(0, v.handCount);
+  // Téléphone, 3 ou 4 joueurs : un seul champ d'indices ouvert à la fois.
+  const others = v.players.map((_, i) => i).filter(i => i !== v.me);
+  const open = !multi ? others[0] : others.includes(memoRow) ? memoRow : 'c';
   // Mes propres tuiles sont barrées d'office.
   let myFives = v.hand.filter(t => t.n === 5).length;
   const digits = color => `<div class="digits">${Array.from({ length: 10 }, (_, d) => {
@@ -934,19 +939,21 @@ function notesHtml(v) {
       }).join('')}</div></div>`;
   };
   const line = (id, label, badge, extra = '') => `
-    <div class="line ${extra}">
-      <div class="who">${esc(label)}${badge ? ` <span>${badge}</span>` : ''}</div>
+    <div class="line ${extra} ${id === open ? 'memo-on' : ''}">
+      ${multi
+        ? `<button class="who" data-do="memo" data-id="${id}" aria-label="Indices sur ${esc(label)}"><span class="who-name">${esc(label)}</span><span>${badge}<i class="memo-mark ${n.memos[id] ? 'filled' : ''}" aria-hidden="true">✎</i></span></button>`
+        : `<div class="who">${esc(label)}${badge ? ` <span>${badge}</span>` : ''}</div>`}
       ${cols.map(l => cell(id, label, l)).join('')}
-      <textarea id="memo-${id}" data-memo="${id}" rows="2" placeholder="Indices…" aria-label="Indices : ${esc(label)}">${esc(n.memos[id] ?? '')}</textarea>
+      <textarea id="memo-${id}" data-memo="${id}" rows="2" placeholder="${multi && touch.matches ? `Indices sur ${id === 'c' ? 'le code central' : esc(label)}…` : 'Indices…'}" aria-label="Indices : ${esc(label)}">${esc(n.memos[id] ?? '')}</textarea>
     </div>`;
   const badge = (p, i) => [
     p.won ? '✅' : p.out ? '❌' : '',
     !v.over && v.turn === i ? '⏳' : '',
-    v.away?.[i] ? '(hors ligne)' : '',
+    v.away?.[i] ? '📴' : '',
   ].filter(Boolean).join(' ');
 
   return `${digits('n')}${digits('b')}
-    <div class="sheet" style="--cols:${cols.length}">
+    <div class="sheet ${multi ? 'many' : ''}" style="--cols:${cols.length};--rows:${multi ? v.players.length : 1}">
       <div class="line head"><div class="who"></div>${cols.map(l => `<b>${l}</b>`).join('')}<b class="memo-head">Indices</b></div>
       ${v.players.map((p, i) => (i === v.me ? '' : line(i, p.name, badge(p, i), multi ? '' : 'target'))).join('')}
       ${multi ? line('c', 'Code central', '', 'target') : ''}
@@ -1024,12 +1031,13 @@ function game() {
   const cards = v.market.map(id => {
     const q = QUESTION_BY_ID[id];
     const enabled = myTurn && !v.lastChance;
+    const text = esc(q.text).replace(/ \?$/, '&nbsp;?');
     if (q.choices) {
-      return `<div class="card"><span>${esc(q.text)}</span><div class="row" style="justify-content:center">
+      return `<div class="card"><span>${text}</span><div class="row" style="justify-content:center">
         ${q.choices.map(c => `<button class="primary" data-do="ask" data-card="${id}" data-choice="${c}" ${enabled ? '' : 'disabled'}>Les ${c}</button>`).join('')}
       </div></div>`;
     }
-    return `<button class="card" data-do="ask" data-card="${id}" ${enabled ? '' : 'disabled'}>${esc(q.text)}</button>`;
+    return `<button class="card" data-do="ask" data-card="${id}" ${enabled ? '' : 'disabled'}>${text}</button>`;
   }).join('');
 
   const canRestart = session.mode !== 'guest';
@@ -1086,6 +1094,8 @@ function render() {
   if (!session) return;
   const hidden = session.mode === 'local' && session.hidden;
   app.classList.toggle('game', Boolean(session.view) && !hidden);
+  app.classList.toggle('playing', Boolean(session.view) && !hidden && !session.view.over);
+  app.classList.toggle('many', session.view?.players.length > 2);
   if (hidden) {
     document.title = TITLE;
     passScreen();
@@ -1340,6 +1350,12 @@ const actions = {
   submit: () => {
     modal.close();
     act({ type: 'guess', tiles: draft.slots });
+  },
+  memo: el => {
+    const { id } = el.dataset;
+    memoRow = id === 'c' ? 'c' : Number(id);
+    render();
+    if (!touch.matches) document.getElementById(`memo-${id}`).focus();
   },
   mark: el => {
     const n = notes();
