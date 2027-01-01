@@ -47,6 +47,65 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
 }
 
+/* ---------- Écran allumé et alerte de tour ---------- */
+
+// Un téléphone en veille coupe la connexion : on garde l'écran allumé tant qu'on joue.
+let wakeLock = null;
+let wakePending = false;
+async function syncWakeLock() {
+  const playing = () => session && !(session.mode === 'solo' && session.view?.over) && document.visibilityState === 'visible';
+  if (!playing()) {
+    wakeLock?.release().catch(() => {});
+    wakeLock = null;
+    return;
+  }
+  if (wakePending || !navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
+  wakePending = true;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch { /* refusé, par exemple batterie faible */ }
+  wakePending = false;
+  if (!playing()) syncWakeLock();
+}
+// Le navigateur lâche le verrou quand la page passe en arrière-plan.
+document.addEventListener('visibilitychange', syncWakeLock);
+
+const TITLE = document.title;
+let audio = null;
+const alertsOn = () => store.get('chiffra-alertes') !== false;
+
+// Les navigateurs n'autorisent le son qu'après un appui dans la page.
+function unlockAudio() {
+  const Audio = window.AudioContext ?? window.webkitAudioContext;
+  if (!Audio || !alertsOn()) return;
+  audio ??= new Audio();
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+}
+
+function playAlert() {
+  navigator.vibrate?.([120, 80, 120]);
+  if (audio?.state !== 'running') return;
+  [660, 880].forEach((freq, i) => {
+    const at = audio.currentTime + i * 0.16;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(at);
+    osc.stop(at + 0.32);
+  });
+}
+
+// Alerte une seule fois, au moment où le tour devient le mien.
+function announceTurn(v) {
+  const mine = !v.over && v.turn === v.me;
+  const key = mine ? v.round : null;
+  document.title = mine ? `🔔 À toi ! — ${TITLE}` : TITLE;
+  if (mine && session.announced !== key && session.mode !== 'solo' && alertsOn()) playAlert();
+  session.announced = key;
+}
+
 function leave() {
   clearTimeout(session?.aiTimer);
   session?.net?.destroy();
@@ -61,6 +120,8 @@ function leave() {
 
 function home(prefill = '') {
   app.classList.remove('game');
+  document.title = TITLE;
+  syncWakeLock();
   app.innerHTML = `
     <h1>Casse le code</h1>
     <p class="sub">Perce le code avant les autres.<br>
@@ -112,7 +173,7 @@ const askToJoin = code => askName(`Rejoindre la partie ${code}`, 'Rejoindre', na
 /* ---------- Solo ---------- */
 
 function startSolo(name, level) {
-  session = { mode: 'solo', level, names: [name, `IA (${LEVELS[level]})`], wrong: [] };
+  session = { mode: 'solo', level, names: [name, `IA (${LEVELS[level]})`], wins: [0, 0], wrong: [] };
   newRound();
 }
 
@@ -124,10 +185,23 @@ function newRound() {
   refreshLocal();
 }
 
+// Manches gagnées. Chez l'hôte, elles suivent le siège, donc le joueur, d'une manche à l'autre.
+const winsList = () => (session.mode === 'solo' ? [...session.wins] : session.seats.map(s => s.wins ?? 0));
+function countWins() {
+  if (!session.state.over || session.counted === session.round) return;
+  session.counted = session.round;
+  for (const i of session.state.winners) {
+    if (session.mode === 'solo') session.wins[i] += 1;
+    else session.seats[i].wins = (session.seats[i].wins ?? 0) + 1;
+  }
+}
+
 function refreshLocal() {
   const s = session.state;
+  countWins();
   session.view = viewFor(s, 0);
   session.view.round = session.round;
+  session.view.wins = winsList();
   if (session.mode === 'host') broadcast();
   render();
   if (session.mode === 'solo' && !s.over && s.turn === 1) {
@@ -174,8 +248,8 @@ function startHost(name, saved) {
 }
 
 function saveHost() {
-  const { code, seats, state, round } = session;
-  store.set(HOST_KEY, { code, seats, state, round }, sessionStorage);
+  const { code, seats, state, round, counted } = session;
+  store.set(HOST_KEY, { code, seats, state, round, counted }, sessionStorage);
 }
 
 function hostReceive(conn, msg) {
@@ -226,7 +300,7 @@ function broadcast() {
     const conn = session.conns.get(seat.token);
     if (!conn?.open) return;
     if (session.state) {
-      conn.send({ type: 'state', code: session.code, view: { ...viewFor(session.state, i), round: session.round } });
+      conn.send({ type: 'state', code: session.code, view: { ...viewFor(session.state, i), round: session.round, wins: winsList() } });
     } else {
       conn.send({ type: 'lobby', code: session.code, names: session.seats.map(s => s.name) });
     }
@@ -358,7 +432,9 @@ function lobby() {
       <div class="panel" style="text-align:center">
         <h2>Code de la partie</h2>
         <div class="code">${esc(session.code)}</div>
-        ${host ? (session.ready ? `${qr}<button class="ghost" data-do="copy" data-url="${esc(url)}">Copier le lien</button>` : '<p>Ouverture de la partie…</p>') : ''}
+        ${host ? (session.ready ? `${qr}<div class="row" style="justify-content:center">
+          ${navigator.share ? `<button class="primary" data-do="share" data-url="${esc(url)}">Partager</button>` : ''}
+          <button class="ghost" data-do="copy" data-url="${esc(url)}">Copier le lien</button></div>` : '<p>Ouverture de la partie…</p>') : ''}
         ${host && isLocalOnly() ? '<p class="hint">⚠️ Adresse de test : les autres appareils ne peuvent pas l’ouvrir. Utilise la version en ligne.</p>' : ''}
       </div>
       <div class="panel">
@@ -387,6 +463,13 @@ function statusLine(v) {
   }
   const out = v.players[v.me].out ? (v.players[v.me].won ? 'Tu as trouvé ! ' : 'Tu es éliminé. ') : '';
   return { text: `${out}Tour de ${name(v.turn)}…`, mine: false };
+}
+
+function winsHtml(v) {
+  if (!v.wins) return '';
+  const best = Math.max(...v.wins);
+  return `<p class="wins"><span>🏆 Manches gagnées</span> ${v.players.map((p, i) =>
+    `<span class="${best && v.wins[i] === best ? 'best' : ''}">${i === v.me ? 'Toi' : esc(p.name)} <b>${v.wins[i]}</b></span>`).join(' ')}</p>`;
 }
 
 let onlyMine = false; // filtre des réponses : seulement les questions que j'ai posées
@@ -582,15 +665,18 @@ function game() {
   app.innerHTML = `
     <div class="row spread" style="margin-bottom:8px">
       <button class="ghost" data-do="leave">Quitter</button>
-      <strong>Casse le code${session.code ? ` · ${esc(session.code)}` : ''}</strong>
-      <button class="ghost" data-do="rules">Règles</button>
+      <strong><span class="game-name ${session.code ? 'with-code' : ''}">Casse le code${session.code ? ' · ' : ''}</span>${esc(session.code ?? '')}</strong>
+      <div class="row head-right">
+        ${session.mode === 'solo' ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Alerte quand c’est mon tour" title="Alerte quand c’est mon tour">${alertsOn() ? '🔔' : '🔕'}</button>`}
+        <button class="ghost" data-do="rules">Règles</button>
+      </div>
     </div>
     ${session.mode === 'guest' && !session.online ? '<div class="status">Connexion perdue, reconnexion…</div>' : ''}
     <div class="status ${status.mine ? 'mine' : ''}">${status.text}</div>
-    ${v.over ? `<div class="row" style="justify-content:center;margin-bottom:12px">
+    ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
       ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
-    ${lastClueHtml(v)}
+    ${v.over ? '' : lastClueHtml(v)}
     <div class="board">
       <div class="panel area-cards">
         <h2>Cartes Question · pioche : ${v.deckCount}</h2>
@@ -626,8 +712,14 @@ function game() {
 function render() {
   if (!session) return;
   app.classList.toggle('game', Boolean(session.view));
-  if (session.view) game();
-  else lobby();
+  if (session.view) {
+    game();
+    announceTurn(session.view);
+  } else {
+    document.title = TITLE;
+    lobby();
+  }
+  syncWakeLock();
 }
 
 /* ---------- Fenêtres ---------- */
@@ -776,6 +868,21 @@ const actions = {
     leave();
   },
   copy: el => navigator.clipboard.writeText(el.dataset.url).then(() => toast('Lien copié'), () => toast(el.dataset.url)),
+  share: el => navigator.share({
+    title: 'Casse le code',
+    text: `Rejoins ma partie de Casse le code ! Code : ${session.code}`,
+    url: el.dataset.url,
+  }).catch(e => e.name !== 'AbortError' && toast('Partage impossible. Copie plutôt le lien.')),
+  alerts: () => {
+    const on = !alertsOn();
+    store.set('chiffra-alertes', on);
+    toast(on ? 'Alerte de tour activée' : 'Alerte de tour coupée');
+    if (on) {
+      unlockAudio();
+      playAlert();
+    }
+    render();
+  },
   rules: rulesDialog,
   close: () => modal.close(),
   ask: el => act({ type: 'ask', card: el.dataset.card, choice: el.dataset.choice ? Number(el.dataset.choice) : null }),
@@ -856,6 +963,7 @@ const actions = {
 };
 
 document.addEventListener('click', e => {
+  unlockAudio();
   const el = e.target.closest('[data-do]');
   if (el && !el.disabled) actions[el.dataset.do](el);
 });
