@@ -407,6 +407,17 @@ function cellTint(n, key) {
   return left.length === 1 ? left[0] : '';
 }
 
+const digitsIn = value => [...new Set(String(value ?? '').match(/\d/g) ?? [])].map(Number).sort((a, b) => a - b);
+
+// Tuile déduite d'une case : un seul chiffre et une seule couleur, sinon null.
+function solvedTile(n, key) {
+  const digits = digitsIn(n.cells[key]);
+  if (digits.length !== 1) return null;
+  if (digits[0] === 5) return { n: 5, c: 'v' };
+  const c = cellTint(n, key);
+  return c && c !== 'v' ? { n: digits[0], c } : null;
+}
+
 const colorTitle = (c, state) =>
   `${COLOR_NAMES[c]} : ${{ maybe: 'possible', no: 'exclu' }[state] ?? 'non noté'}`;
 
@@ -426,8 +437,8 @@ function notesHtml(v) {
 
   const cell = (id, label, l) => {
     const k = id + l;
-    return `<div class="cell ${cellTint(n, k)}" data-key="${k}">
-      <input id="cell-${k}" data-cell="${k}" maxlength="6" autocomplete="off" aria-label="${esc(label)}, position ${l}" value="${esc(n.cells[k] ?? '')}">
+    return `<div class="cell ${cellTint(n, k)}" data-do="cell" data-key="${k}">
+      <input id="cell-${k}" class="${String(n.cells[k] ?? '').length > 3 ? 'long' : ''}" data-cell="${k}" maxlength="19" autocomplete="off" aria-label="${esc(label)}, position ${l}" value="${esc(n.cells[k] ?? '')}">
       <div class="dots">${['n', 'v', 'b'].map(c => {
         const st = n.colors[k + c];
         return `<button class="dot ${c} ${st ?? ''}" data-do="color" data-key="${k}" data-c="${c}" title="${colorTitle(c, st)}" aria-label="${colorTitle(c, st)}"></button>`;
@@ -451,7 +462,22 @@ function notesHtml(v) {
       ${v.players.map((p, i) => (i === v.me ? '' : line(i, p.name, badge(p, i), multi ? '' : 'target'))).join('')}
       ${multi ? line('c', 'Code central', '', 'target') : ''}
     </div>
-    <p class="hint">Sous chaque case, touche une couleur : une fois = possible, deux fois = exclue, trois fois = effacée. Pareil pour les chiffres du haut : barré, puis repéré.</p>`;
+    <p class="hint touch-only">Touche une case pour y noter des chiffres et des couleurs. Touche un chiffre du haut pour le barrer, puis le repérer.</p>
+    <p class="hint wide-only">Sous chaque case, touche une couleur : une fois = possible, deux fois = exclue, trois fois = effacée. Pareil pour les chiffres du haut : barré, puis repéré.</p>`;
+}
+
+// Petit écran : une seule zone à la fois, choisie par les onglets du bas.
+const TABS = { cards: '❓ Questions', notes: '📝 Carnet', log: '💬 Réponses' };
+const compact = matchMedia('(max-width: 900px)');
+let tab = 'cards';
+
+// Dernière question qui m'a appris quelque chose, visible depuis tous les onglets.
+function lastClueHtml(v) {
+  const e = v.log.findLast(x => x.type === 'ask' && x.answers.some(a => a.player !== v.me));
+  if (!e) return '';
+  return `<div class="clue touch-only"><span>${esc(QUESTION_BY_ID[e.card].text)}</span>
+    ${e.answers.filter(a => a.player !== v.me).map(a =>
+      `<b>${v.players.length > 2 ? `${esc(v.players[a.player].name)} : ` : ''}${esc(formatAnswer(e.card, a.value, e.choice))}</b>`).join(' ')}</div>`;
 }
 
 function game() {
@@ -492,19 +518,23 @@ function game() {
     ${v.over ? `<div class="row" style="justify-content:center;margin-bottom:12px">
       ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
-    <div class="panel">
-      <h2>Cartes Question · pioche : ${v.deckCount}</h2>
-      <div class="market">${cards}</div>
-    </div>
+    ${lastClueHtml(v)}
     <div class="board">
+      <div class="panel area-cards">
+        <h2>Cartes Question · pioche : ${v.deckCount}</h2>
+        <div class="market">${cards}</div>
+      </div>
       <div class="panel area-hand">
         <h2>Ton paravent</h2>
         <div class="screen">${row(v.hand, v.handCount)}</div>
-        <p style="text-align:center;margin-bottom:0"><button class="primary" data-do="guess" ${myTurn ? '' : 'disabled'}>🔓 Proposer un code</button></p>
+        <button class="primary" data-do="guess" ${myTurn ? '' : 'disabled'}>🔓 Proposer un code</button>
       </div>
       <div class="panel area-notes"><h2>Carnet de notes</h2>${notesHtml(v)}</div>
       <div class="panel area-log"><h2>Réponses</h2>${logHtml(v)}</div>
-    </div>`;
+    </div>
+    <nav class="tabs">${Object.entries(TABS).map(([id, label]) =>
+      `<button data-do="tab" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>`;
+  app.dataset.tab = tab;
 
   if (focusSel) {
     const el = app.querySelector(focusSel);
@@ -514,6 +544,7 @@ function game() {
   window.scrollTo(0, scroll);
   // La fenêtre de proposition n'a plus lieu d'être si ce n'est plus à moi.
   if (!myTurn && modal.open && modal.dataset.kind === 'guess') modal.close();
+  if (modal.open && modal.dataset.kind === 'cell' && modal.dataset.round !== String(v.round)) modal.close();
 }
 
 function render() {
@@ -525,6 +556,57 @@ function render() {
 /* ---------- Fenêtres ---------- */
 
 let draft = [];
+
+// Pavé tactile d'une case du carnet : évite le clavier du téléphone.
+function cellDialog(key) {
+  const v = session.view;
+  const n = notes();
+  const id = key.slice(0, -1);
+  const letter = key.slice(-1);
+  const label = id === 'c' ? 'Code central' : v.players[id].name;
+  const chosen = digitsIn(n.cells[key]);
+  const cols = LETTERS.slice(0, v.handCount);
+  modal.dataset.kind = 'cell';
+  modal.dataset.round = v.round;
+  modal.innerHTML = `
+    <h2>${esc(label)}</h2>
+    <div class="pad-tabs">${cols.map(l => `<button data-do="cell" data-key="${id}${l}" aria-pressed="${l === letter}">
+      ${l}<small>${digitsIn(n.cells[id + l]).join('/') || '–'}</small></button>`).join('')}</div>
+    <div class="pad">${Array.from({ length: 10 }, (_, d) =>
+      `<button data-do="digit" data-key="${key}" data-n="${d}" aria-pressed="${chosen.includes(d)}">${d}</button>`).join('')}</div>
+    <div class="pad-colors">${['n', 'v', 'b'].map(c => {
+      const st = n.colors[key + c];
+      return `<button class="${c} ${st ?? ''}" data-do="padcolor" data-key="${key}" data-c="${c}">
+        ${COLOR_NAMES[c]}<small>${{ maybe: '✓ possible', no: '✕ exclu' }[st] ?? '·'}</small></button>`;
+    }).join('')}</div>
+    <div class="row spread">
+      <button class="ghost" data-do="clearcell" data-key="${key}">Effacer</button>
+      <button class="primary" data-do="close">Terminé</button>
+    </div>`;
+  if (!modal.open) modal.showModal();
+}
+
+function editCell(key, change) {
+  const n = notes();
+  change(n);
+  saveNotes(n);
+  render();
+  cellDialog(key);
+}
+
+// Reprend dans la proposition les tuiles déjà déduites dans le carnet.
+function draftFromNotes() {
+  const v = session.view;
+  const n = notes();
+  const id = v.players.length > 2 ? 'c' : 1 - v.me;
+  const free = fullDeck();
+  const take = t => {
+    const i = free.findIndex(a => a.n === t.n && a.c === t.c);
+    return i >= 0 && free.splice(i, 1).length > 0;
+  };
+  v.hand.forEach(take);
+  return LETTERS.slice(0, v.handCount).map(l => solvedTile(n, id + l)).filter(t => t && take(t));
+}
 
 function guessDialog() {
   const v = session.view;
@@ -538,7 +620,7 @@ function guessDialog() {
   modal.dataset.kind = 'guess';
   modal.innerHTML = `
     <h2>${multi ? 'Ta proposition pour le code central' : `Le code de ${esc(v.players[1 - v.me].name)}`}</h2>
-    <p>${multi ? 'Attention : une seule tentative. Une erreur t’élimine.' : 'Il faut les bons numéros et les bonnes couleurs.'} Les tuiles se rangent toutes seules.</p>
+    <p>${multi ? 'Attention : une seule tentative. Une erreur t’élimine.' : 'Il faut les bons numéros et les bonnes couleurs.'} Les tuiles se rangent toutes seules.${draft.length && draft.fromNotes ? ' Les tuiles sûres de ton carnet sont déjà placées.' : ''}</p>
     <div class="tiles">${Array.from({ length: size }, (_, i) => `<div class="slot">${
       sorted[i]
         ? `<button class="tile ${sorted[i].c}" data-do="unpick" data-n="${sorted[i].n}" data-c="${sorted[i].c}">${sorted[i].n}</button>`
@@ -588,7 +670,38 @@ const actions = {
   rules: rulesDialog,
   close: () => modal.close(),
   ask: el => act({ type: 'ask', card: el.dataset.card, choice: el.dataset.choice ? Number(el.dataset.choice) : null }),
-  guess: () => { draft = []; guessDialog(); },
+  guess: () => {
+    draft = draftFromNotes();
+    draft.fromNotes = true;
+    guessDialog();
+  },
+  tab: el => {
+    tab = el.dataset.tab;
+    app.dataset.tab = tab;
+    app.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b === el));
+    window.scrollTo(0, 0);
+  },
+  cell: el => compact.matches && cellDialog(el.dataset.key),
+  digit: el => {
+    const { key } = el.dataset;
+    const d = Number(el.dataset.n);
+    editCell(key, n => {
+      const list = digitsIn(n.cells[key]);
+      const next = list.includes(d) ? list.filter(x => x !== d) : [...list, d].sort((a, b) => a - b);
+      n.cells[key] = next.join('/');
+    });
+  },
+  padcolor: el => {
+    const { key, c } = el.dataset;
+    editCell(key, n => cycle(n.colors, key + c, 'maybe', 'no'));
+  },
+  clearcell: el => {
+    const { key } = el.dataset;
+    editCell(key, n => {
+      delete n.cells[key];
+      for (const c of ['n', 'v', 'b']) delete n.colors[key + c];
+    });
+  },
   pick: el => {
     draft.push({ n: Number(el.dataset.n), c: el.dataset.c });
     guessDialog();
@@ -624,6 +737,13 @@ const actions = {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-do]');
   if (el && !el.disabled) actions[el.dataset.do](el);
+});
+
+// Toucher à côté de la fenêtre la ferme.
+modal.addEventListener('click', e => {
+  if (e.target !== modal) return;
+  const r = modal.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) modal.close();
 });
 
 document.addEventListener('input', e => {
