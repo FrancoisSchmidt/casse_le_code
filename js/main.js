@@ -53,7 +53,7 @@ function toast(msg) {
 let wakeLock = null;
 let wakePending = false;
 async function syncWakeLock() {
-  const playing = () => session && !(session.mode === 'solo' && session.view?.over) && document.visibilityState === 'visible';
+  const playing = () => session && !(session.mode === 'solo' && session.view?.over) && !session.hostLeft && document.visibilityState === 'visible';
   if (!playing()) {
     wakeLock?.release().catch(() => {});
     wakeLock = null;
@@ -99,7 +99,7 @@ function playAlert() {
 
 // Alerte une seule fois, au moment où le tour devient le mien.
 function announceTurn(v) {
-  const mine = !v.over && v.turn === v.me;
+  const mine = !v.over && !session.hostLeft && v.turn === v.me;
   const key = mine ? v.round : null;
   document.title = mine ? `🔔 À toi ! — ${TITLE}` : TITLE;
   if (mine && session.announced !== key && session.mode !== 'solo' && alertsOn()) playAlert();
@@ -196,12 +196,17 @@ function countWins() {
   }
 }
 
+// Joueurs absents : 'left' (a quitté), 'lost' (coupure), ou null.
+const awayList = () => (session.mode === 'solo' ? [] : session.seats.map((s, i) =>
+  (i === 0 || session.conns.get(s.token)?.open ? null : s.left ? 'left' : 'lost')));
+
 function refreshLocal() {
   const s = session.state;
   countWins();
   session.view = viewFor(s, 0);
   session.view.round = session.round;
   session.view.wins = winsList();
+  session.view.away = awayList();
   if (session.mode === 'host') broadcast();
   render();
   if (session.mode === 'solo' && !s.over && s.turn === 1) {
@@ -233,14 +238,18 @@ function startHost(name, saved) {
     },
     onWays: ways => showWays(me, ways),
     onMessage: (conn, msg) => session === me && hostReceive(conn, msg),
-    onClose: conn => {
+    onClose: (conn, left) => {
       if (session !== me) return;
       const token = [...me.conns].find(([, c]) => c === conn)?.[0];
       if (!token) return;
       me.conns.delete(token);
       // Dans le salon, un départ libère la place.
-      if (!me.state) me.seats = me.seats.filter(s => s.token !== token);
-      me.state ? render() : lobbyChanged();
+      if (!me.state) {
+        me.seats = me.seats.filter(s => s.token !== token);
+        return lobbyChanged();
+      }
+      me.seats.find(s => s.token === token).left = left;
+      refreshLocal();
     },
   });
   if (me.state) refreshLocal();
@@ -271,6 +280,7 @@ function hostReceive(conn, msg) {
     }
     const old = session.conns.get(token);
     session.conns.set(token, conn);
+    session.seats[seat].left = false;
     if (old && old !== conn) old.close();
     session.state ? refreshLocal() : lobbyChanged();
     return;
@@ -300,7 +310,7 @@ function broadcast() {
     const conn = session.conns.get(seat.token);
     if (!conn?.open) return;
     if (session.state) {
-      conn.send({ type: 'state', code: session.code, view: { ...viewFor(session.state, i), round: session.round, wins: winsList() } });
+      conn.send({ type: 'state', code: session.code, view: { ...viewFor(session.state, i), round: session.round, wins: winsList(), away: awayList() } });
     } else {
       conn.send({ type: 'lobby', code: session.code, names: session.seats.map(s => s.name) });
     }
@@ -336,6 +346,11 @@ function startGuest(name, code) {
     onBye: () => {
       if (session !== me) return;
       store.del('chiffra-guest', sessionStorage);
+      if (me.view) { // on garde la partie à l'écran, avec le bandeau
+        me.hostLeft = true;
+        me.net.destroy();
+        return render();
+      }
       leave();
       toast('L’hôte a fermé la partie.');
     },
@@ -465,6 +480,21 @@ function statusLine(v) {
   return { text: `${out}Tour de ${name(v.turn)}…`, mine: false };
 }
 
+// Bandeau : qui a quitté la partie ou perdu la connexion.
+function bannerHtml(v) {
+  const names = why => v.players.filter((_, i) => i !== v.me && v.away?.[i] === why).map(p => esc(p.name));
+  const lines = [];
+  if (session.hostLeft) lines.push(`${esc(v.players[0].name)} (hôte) a quitté : la partie ne peut pas continuer.`);
+  else if (session.mode === 'guest' && !session.online) lines.push('Connexion perdue, reconnexion…');
+  else {
+    const left = names('left');
+    const lost = names('lost');
+    if (left.length) lines.push(`${left.join(' et ')} ${left.length > 1 ? 'ont' : 'a'} quitté la partie.`);
+    if (lost.length) lines.push(`Connexion perdue avec ${lost.join(' et ')}. En attente de retour…`);
+  }
+  return lines.length ? `<p class="banner" role="status">${lines.join('<br>')}</p>` : '';
+}
+
 function winsHtml(v) {
   if (!v.wins) return '';
   const best = Math.max(...v.wins);
@@ -571,7 +601,7 @@ function notesHtml(v) {
   const badge = (p, i) => [
     p.won ? '✅' : p.out ? '❌' : '',
     !v.over && v.turn === i ? '⏳' : '',
-    session.mode === 'host' && !session.conns.get(session.seats[i].token)?.open ? '(déconnecté)' : '',
+    v.away?.[i] ? '(hors ligne)' : '',
   ].filter(Boolean).join(' ');
 
   return `${digits('n')}${digits('b')}
@@ -633,8 +663,8 @@ function lastClueHtml(v) {
 function game() {
   const v = session.view;
   const multi = v.players.length > 2;
-  const status = statusLine(v);
-  const myTurn = !v.over && v.turn === v.me && !session.pending;
+  const status = session.hostLeft && !v.over ? { text: 'Partie interrompue', mine: false } : statusLine(v);
+  const myTurn = !v.over && !session.hostLeft && v.turn === v.me && !session.pending;
   // Conserver la saisie en cours et les défilements malgré le réaffichage.
   const focused = document.activeElement;
   const focusSel = focused?.dataset?.cell || focused?.dataset?.memo ? `#${focused.id}` : null;
@@ -671,10 +701,10 @@ function game() {
         <button class="ghost" data-do="rules">Règles</button>
       </div>
     </div>
-    ${session.mode === 'guest' && !session.online ? '<div class="status">Connexion perdue, reconnexion…</div>' : ''}
+    ${bannerHtml(v)}
     <div class="status ${status.mine ? 'mine' : ''}">${status.text}</div>
     ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
-      ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
+      ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
     ${reveal}
     ${v.over ? '' : lastClueHtml(v)}
     <div class="board">
@@ -863,7 +893,7 @@ const actions = {
   start: hostStartGame,
   again: () => (session.mode === 'host' ? hostStartGame() : newRound()),
   leave: () => {
-    if (session.view && !session.view.over && !confirm('Quitter la partie en cours ?')) return;
+    if (session.view && !session.view.over && !session.hostLeft && !confirm('Quitter la partie en cours ?')) return;
     store.del('chiffra-guest', sessionStorage);
     leave();
   },

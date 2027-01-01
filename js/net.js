@@ -97,21 +97,22 @@ export function hostRoom(code, { onState, onWays, onMessage, onClose }) {
   function accept(conn) {
     const link = new Link(conn);
     links.add(link);
-    const drop = () => {
+    // left : départ annoncé, et non simple coupure
+    const drop = (left = false) => {
       if (link.gone) return;
       link.gone = true;
       links.delete(link);
-      if (!closed) onClose(link);
+      if (!closed) onClose(link, left);
     };
     link.drop = drop;
-    conn.on('close', drop);
-    conn.on('error', drop);
+    conn.on('close', () => drop());
+    conn.on('error', () => drop());
     conn.on('data', m => {
       if (closed || link.gone || !isMessage(m)) return;
       link.heard = Date.now();
       if (m.t === 'hello' || m.t === 'msg') onMessage(link, m.d);
       else if (m.t === 'bye') {
-        drop();
+        drop(true);
         link.close();
       }
     });
