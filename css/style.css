@@ -77,7 +77,7 @@ label { display: block; color: var(--muted); font-size: .85rem; margin: 8px 0 4p
   display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 8px;
   box-shadow: 0 4px 0 #0006; border-top: 6px solid var(--accent); font-weight: 600;
 }
-button.card:disabled { opacity: .75; }
+button.card:disabled, .card.off { opacity: .75; }
 
 .status { text-align: center; font-weight: 700; font-size: 1.1rem; padding: 10px; border-radius: 12px; background: var(--panel); margin-bottom: 12px; }
 .status.mine { background: var(--accent); color: #241a02; }
@@ -591,7 +591,7 @@ button.who { display: block; background: none; padding: 0; text-align: left; lin
   .game.many .line { flex: 1 0 auto; }
   .game.many .line.head { flex: none; font-size: .85rem; line-height: 1; }
   .game.many .line.target { outline-offset: 1px; }
-  .game.many .line.memo-on { flex-grow: 2; grid-template-rows: auto minmax(32px, auto); }
+  .game.many .line.memo-on { flex-grow: 5; grid-template-rows: auto minmax(32px, 1fr); }
   .game.many .cell { display: flex; flex-direction: column; justify-content: center; padding: 1px 2px; }
   .game.many .cell input { flex: 0 1 auto; padding: 0; font-size: clamp(1rem, 5.5vh, 1.5rem); line-height: 1.1; }
   .game.many .cell input.long { font-size: .8rem; }
@@ -682,4 +682,52 @@ dialog[data-kind=confirm] .row button { flex: 1 1 0; padding: 13px 8px; border-r
   .playing .card .row button { padding: 2px 12px; }
   .playing .area-cards h2 { margin-bottom: 3px; font-size: .8rem; }
   .playing .area-cards.panel { padding: 4px 8px 7px; }
+}
+
+/* Chiffres notés : hauteur régulière et jamais collés aux pastilles */
+.cell input { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.many .cell { gap: 6px; }
+
+/* Fin de partie : réglage, manches et « Rejouer » */
+.end-again { text-align: center; margin-bottom: 12px; }
+@media (min-width: 901px) and (min-height: 501px) {
+  .end-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 28px; margin-bottom: 10px; }
+  .end-bar .wins, .end-bar .end-again { margin: 0; }
+  .end-bar .end-limit { display: contents; }
+  .end-bar .limit { display: flex; align-items: center; gap: 12px; }
+  .end-bar .limit h2 { margin: 0; }
+  .end-bar .seg button { padding: 4px 12px; min-height: 34px; }
+  .game:not(.playing) .board { grid-template: "notes log" 1fr / minmax(0, 1.25fr) minmax(360px, 1fr); }
+  .game:not(.playing) .area-log { min-height: 220px; }
+  .game:not(.playing) .reveal .try { padding: 2px 6px; }
+  .game:not(.playing) .reveal .small .tile { width: 32px; height: 40px; font-size: 1.15rem; }
+  .game:not(.playing) .reveal { margin-bottom: 8px; }
+  .game:not(.playing) .legend { margin: 0 0 8px; }
+
+  /* À deux, le carnet occupe toute la hauteur : grandes cases, puis les indices dessous */
+  .game:not(.many) .sheet { contain: none; grid-template-rows: auto 1fr; min-height: 0; }
+  .game:not(.many) .line { grid-template-columns: 92px repeat(var(--cols), minmax(0, 1fr)); }
+  .game:not(.many) .memo-head { display: none; }
+  .game:not(.many) .line.target { grid-template-rows: minmax(64px, 110px) minmax(56px, 1fr); }
+  .game:not(.many) .line textarea { grid-column: 1 / -1; font-size: 1rem; }
+  .game:not(.many) .cell input { font-size: 1.6rem; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .end-bar .end-limit { padding: 6px; margin: 0 0 8px; }
+  .end-bar .limit h2 { font-size: .8rem; margin-bottom: 4px; }
+  .end-bar .seg { padding: 3px; gap: 1px; }
+  .end-bar .seg button { min-height: 34px; padding: 2px 0; font-size: .78rem; }
+  .end-again { margin-bottom: 0; }
+}
+.clue b { display: inline-block; }
+/* À 4 en paysage, les cases sont larges et basses : chiffre à gauche, pastilles à droite */
+@media (max-height: 500px) and (orientation: landscape) {
+  .game.many .cell { gap: 2px; }
+  .game.many .line.memo-on { grid-template-rows: minmax(48px, auto) minmax(40px, 1fr); }
+  .game.many .four .cell { flex-direction: row; align-items: center; gap: 2px; padding: 1px 4px; }
+  .game.many .four .cell input { flex: 1 1 0; }
+  .game.many .four .dots { flex: none; flex-direction: column; gap: 1px; }
+  .game.many .four .dot { flex: none; width: 14px; height: clamp(8px, 3vh, 11px); }
+  .game.many .four .dot::before { width: 10px; height: clamp(7px, 2.6vh, 10px); }
+  .game.many .four .line.memo-on { grid-template-rows: auto minmax(48px, 1fr); }
 }

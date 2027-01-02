@@ -278,7 +278,7 @@ function home(prefill = '') {
         <button class="${saved ? '' : 'primary'} wide" data-do="solo">${saved ? 'Nouvelle partie' : 'Jouer'}</button>
       </div>
       <div class="panel">
-        <h2>À deux sur ce téléphone</h2>
+        <h2>À deux sur ${touch.matches ? 'ce téléphone' : 'cet appareil'}</h2>
         <button class="primary wide" data-do="local">Jouer à deux</button>
       </div>
       <div class="panel">
@@ -367,12 +367,12 @@ function setupLocal() {
 function localSetup() {
   if (!app.querySelector('.duo')) {
     app.innerHTML = `
-      <header class="bar"><button class="back" data-do="leave" aria-label="Accueil">‹</button><h1>À deux sur le même téléphone</h1></header>
+      <header class="bar"><button class="back" data-do="leave" aria-label="Accueil">‹</button><h1>À deux sur le même ${touch.matches ? 'téléphone' : 'appareil'}</h1></header>
       <section class="lobby duo">
         <div class="part">${[0, 1].map(i => `<div class="name"><label for="duo-${i}">Joueur ${i + 1}</label>
           <input id="duo-${i}" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Joueur ${i + 1}" value="${esc(session.names[i] ?? '')}"></div>`).join('')}</div>
         <div class="part"><div class="limit-box"></div>
-          <p class="hint">Chacun joue à son tour, puis passe le téléphone. Un écran d’attente cache les codes entre les tours.</p>
+          <p class="hint">Chacun joue à son tour, puis passe ${theDevice()}. Un écran d’attente cache les codes entre les tours.</p>
           <button class="primary wide" data-do="startlocal">Commencer</button></div>
       </section>`;
     window.scrollTo(0, 0);
@@ -424,7 +424,7 @@ function passScreen() {
     <div class="pass">
       <div class="panel">
         <div class="pass-icon" aria-hidden="true">📱</div>
-        <h2>Passe le téléphone à</h2>
+        <h2>Passe ${theDevice()} à</h2>
         <p class="pass-name">${to}</p>
         <p class="pass-news">${news}</p>
         <button class="primary" data-do="reveal">Je suis ${to}, voir mon jeu</button>
@@ -802,6 +802,13 @@ function rename() {
   }
 }
 
+// « de Léa », « d’Anne », « de l’IA ».
+const isAi = name => session.mode === 'solo' && name.startsWith('IA (');
+const ofName = name => (isAi(name) ? `de l’${esc(name)}` : /^[aeiouàâäéèêëîïôöùûü]/i.test(name) ? `d’${esc(name)}` : `de ${esc(name)}`);
+
+// Sur ordinateur, on ne parle pas de téléphone.
+const theDevice = () => (touch.matches ? 'le téléphone' : 'l’appareil');
+
 // En fin de duel sur un seul téléphone, les deux regardent : « Toi » ne désigne plus personne.
 const shared = v => session.mode === 'local' && v.over;
 const nameFor = (v, i) => (i === v.me && !shared(v) ? 'Toi' : esc(v.players[i].name));
@@ -821,12 +828,12 @@ function statusLine(v) {
   }
   if (session.mode === 'local') {
     const last = v.log.at(-1);
-    if (last.type === 'ask') return { text: 'Note la réponse, puis passe le téléphone', mine: false };
+    if (last.type === 'ask') return { text: `Note la réponse, puis passe ${theDevice()}`, mine: false };
     if (last.type === 'skip') return { text: 'Temps écoulé : ton tour est passé', mine: false };
     return { text: last.correct ? `Code exact ✅ ${name(v.turn)} a une dernière chance` : 'Code faux ❌', mine: false };
   }
   const out = v.players[v.me].out ? (v.players[v.me].won ? 'Tu as trouvé ! ' : 'Tu es éliminé. ') : '';
-  return { text: `${out}Tour de ${name(v.turn)}…`, mine: false };
+  return { text: `${out}Tour ${ofName(v.players[v.turn].name)}…`, mine: false };
 }
 
 // Bandeau : qui a quitté la partie ou perdu la connexion.
@@ -864,7 +871,7 @@ function logHtml(v) {
   const others = v.players.map((_, i) => i).filter(i => i !== v.me);
   // En duel, mes questions sont exactement celles qui concernent l'adversaire.
   const choices = [['all', 'Toutes'], ...(multi ? [['mine', 'Mes questions']] : []),
-    ...[...others, v.me].map(i => [i, `Sur ${i === v.me && !shared(v) ? 'moi' : name(i)}`])];
+    ...[...others, v.me].map(i => [i, `Sur ${i === v.me && !shared(v) ? 'moi' : `${isAi(v.players[i].name) ? 'l’' : ''}${name(i)}`}`])];
   const active = choices.some(([id]) => id === logFilter) ? logFilter : 'all';
   const pick = id => (id === 'all' ? v.log : v.log.filter(e => (id === 'mine' ? e.player === v.me && e.type !== 'skip' : concerns(v, e, id))));
   const shown = pick(active);
@@ -877,8 +884,8 @@ function logHtml(v) {
     if (e.type === 'guess') {
       const result = multi && e.player !== v.me
         ? (e.correct ? 'a trouvé le code ✅' : 's’est trompé ❌')
-        : (e.correct ? ': code exact ✅' : ': code faux ❌');
-      return `<li${own}><b>${name(e.player)}</b> — proposition ${result}</li>`;
+        : (e.correct ? '— proposition : code exact ✅' : '— proposition : code faux ❌');
+      return `<li${own}><b>${name(e.player)}</b> ${result}</li>`;
     }
     const q = QUESTION_BY_ID[e.card];
     const answers = typeof active === 'number' ? e.answers.filter(a => a.player === active) : e.answers;
@@ -974,7 +981,7 @@ function notesHtml(v) {
   ].filter(Boolean).join(' ');
 
   return `${digits('n')}${digits('b')}
-    <div class="sheet ${multi ? 'many' : ''}" style="--cols:${cols.length};--rows:${multi ? v.players.length : 1}">
+    <div class="sheet ${multi ? 'many' : ''} ${v.players.length === 4 ? 'four' : ''}" style="--cols:${cols.length};--rows:${multi ? v.players.length : 1}">
       <div class="line head"><div class="who"></div>${cols.map(l => `<b>${l}</b>`).join('')}<b class="memo-head">Indices</b></div>
       ${v.players.map((p, i) => (i === v.me ? '' : line(i, p.name, badge(p, i), multi ? '' : 'target'))).join('')}
       ${multi ? line('c', 'Code central', '', 'target') : ''}
@@ -1005,7 +1012,7 @@ function revealHtml(v) {
     ? '<p class="hint legend">Les tuiles marquées d’une croix rouge étaient fausses à cette position.</p>' : '';
   if (v.players.length === 2) {
     const other = 1 - v.me;
-    return `<div class="reveal">${block(`Le code de ${name(other)}`, v.hands[other], [v.me])}${block(shared(v) ? `Le code de ${name(v.me)}` : 'Ton code', v.hands[v.me], [other])}</div>${legend}`;
+    return `<div class="reveal">${block(`Le code ${ofName(v.players[other].name)}`, v.hands[other], [v.me])}${block(shared(v) ? `Le code ${ofName(v.players[v.me].name)}` : 'Ton code', v.hands[v.me], [other])}</div>${legend}`;
   }
   const first = [v.me, ...everyone.filter(i => i !== v.me)];
   return `<div class="reveal">${block('Code central', v.center, first)}
@@ -1048,13 +1055,14 @@ function game() {
     session.resultShown = v.round;
     tab = 'result';
   } else if (!v.over && tab === 'result') tab = 'cards';
+  if (v.over && tab === 'cards') tab = 'result'; // plus de cartes à la fin
 
   const cards = v.market.map(id => {
     const q = QUESTION_BY_ID[id];
     const enabled = myTurn && !v.lastChance;
     const text = esc(q.text).replace(/ \?$/, '&nbsp;?');
     if (q.choices) {
-      return `<div class="card"><span>${text}</span><div class="row" style="justify-content:center">
+      return `<div class="card ${enabled ? '' : 'off'}"><span>${text}</span><div class="row" style="justify-content:center">
         ${q.choices.map(c => `<button class="primary" data-do="ask" data-card="${id}" data-choice="${c}" ${enabled ? '' : 'disabled'}>Les ${c}</button>`).join('')}
       </div></div>`;
     }
@@ -1073,26 +1081,27 @@ function game() {
     </div>
     ${bannerHtml(v)}
     <div class="status ${status.mine ? 'mine' : ''}">${status.text}<span class="clock" role="timer"></span><i class="clockbar"></i></div>
-    ${session.mode === 'local' && !v.over && !myTurn ? `<button class="primary hand-over" data-do="handover">📱 Passer le téléphone à ${esc(v.players[v.turn].name)}</button>` : ''}
+    ${session.mode === 'local' && !v.over && !myTurn ? `<button class="primary hand-over" data-do="handover">📱 Passer ${theDevice()} à ${esc(v.players[v.turn].name)}</button>` : ''}
+    ${v.over ? '<div class="end-bar">' : ''}
     ${v.over && (session.mode === 'host' || session.mode === 'local') ? `<div class="panel end-limit">${limitHtml(session.limit ?? 0)}</div>` : ''}
-    ${v.over ? `${winsHtml(v)}<div class="row" style="justify-content:center;margin-bottom:12px">
-      ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div>` : ''}
+    ${v.over ? `${winsHtml(v)}<div class="end-again">
+      ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div></div>` : ''}
     ${reveal}
     ${v.over ? '' : lastClueHtml(v)}
     <div class="board">
-      <div class="panel area-cards">
+      ${v.over ? '' : `<div class="panel area-cards">
         <h2>Cartes Question · pioche : ${v.deckCount}</h2>
         <div class="market">${cards}</div>
       </div>
       <div class="panel area-hand">
-        <h2>${session.mode === 'local' ? `Paravent de ${esc(v.players[v.me].name)}` : 'Ton paravent'}</h2>
+        <h2>${session.mode === 'local' ? `Paravent ${ofName(v.players[v.me].name)}` : 'Ton paravent'}</h2>
         <div class="screen">${row(v.hand, v.handCount)}</div>
         <button class="primary" data-do="guess" ${myTurn ? '' : 'disabled'}>🔓 Proposer un code</button>
-      </div>
-      <div class="panel area-notes"><h2>Carnet de ${session.mode === 'local' ? esc(v.players[v.me].name) : 'notes'}</h2>${notesHtml(v)}</div>
+      </div>`}
+      <div class="panel area-notes"><h2>Carnet ${session.mode === 'local' ? ofName(v.players[v.me].name) : 'de notes'}</h2>${notesHtml(v)}</div>
       <div class="panel area-log"><h2>Réponses</h2>${logHtml(v)}</div>
     </div>
-    <nav class="tabs">${Object.entries(v.over ? { ...RESULT_TAB, ...TABS } : TABS).map(([id, label]) =>
+    <nav class="tabs">${Object.entries(v.over ? { ...RESULT_TAB, notes: TABS.notes, log: TABS.log } : TABS).map(([id, label]) =>
       `<button data-do="tab" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join('')}</nav>`;
   app.dataset.tab = tab;
 
@@ -1232,7 +1241,7 @@ function guessDialog() {
   const wanted = active >= 0 ? options[active] : null;
   modal.dataset.kind = 'guess';
   modal.innerHTML = `
-    <h2>${multi ? 'Ta proposition pour le code central' : `Le code de ${esc(v.players[1 - v.me].name)}`}</h2>
+    <h2>${multi ? 'Ta proposition pour le code central' : `Le code ${ofName(v.players[1 - v.me].name)}`}</h2>
     <p>${multi ? 'Attention : une seule tentative. Une erreur t’élimine.' : 'Il faut les bons numéros et les bonnes couleurs.'}</p>
     ${labels.some(Boolean) ? `<p class="hint">${coherent
       ? 'Repris de ton carnet. Touche une case pour la changer ; les tuiles pâles ne correspondent pas à tes notes.'
