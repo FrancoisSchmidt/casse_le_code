@@ -220,6 +220,27 @@ function tickClock() {
 }
 setInterval(tickClock, 250);
 
+// Demande une confirmation ; `then` n'est appelé que si la personne accepte.
+let onConfirm = null;
+function askConfirm(title, text, stay, go, then) {
+  onConfirm = then;
+  modal.dataset.kind = 'confirm';
+  modal.innerHTML = `
+    <h2>${esc(title)}</h2>
+    <p>${esc(text)}</p>
+    <div class="row">
+      <button class="grow" data-do="close" autofocus>${esc(stay)}</button>
+      <button class="primary grow" data-do="confirm">${esc(go)}</button>
+    </div>`;
+  if (!modal.open) modal.showModal();
+}
+
+function quitText() {
+  if (session.mode === 'host') return 'Ton appareil garde la partie : elle s’arrêtera pour tout le monde.';
+  if (session.mode === 'local') return 'La partie en cours sera perdue.';
+  return `Les autres seront prévenus. Tu pourras revenir avec le code ${session.code}.`;
+}
+
 function leave() {
   clearTimeout(session?.aiTimer);
   clearTimeout(session?.clock?.timer);
@@ -918,7 +939,7 @@ function notesHtml(v) {
   const cols = LETTERS.slice(0, v.handCount);
   // Téléphone, 3 ou 4 joueurs : un seul champ d'indices ouvert à la fois.
   const others = v.players.map((_, i) => i).filter(i => i !== v.me);
-  const open = !multi ? others[0] : others.includes(memoRow) ? memoRow : 'c';
+  const open = !multi ? others[0] : others.includes(memoRow) || memoRow === null ? memoRow : 'c';
   // Mes propres tuiles sont barrées d'office.
   let myFives = v.hand.filter(t => t.n === 5).length;
   const digits = color => `<div class="digits">${Array.from({ length: 10 }, (_, d) => {
@@ -1243,8 +1264,9 @@ function rulesDialog() {
 
 const actions = {
   solo: () => {
-    if (savedSolo() && !confirm('Abandonner la partie en cours contre l’IA ? Elle sera remplacée par la nouvelle.')) return;
-    startSolo('Toi', myLevel());
+    const start = () => startSolo('Toi', myLevel());
+    if (!savedSolo()) return start();
+    askConfirm('Nouvelle partie ?', 'Ta partie en cours contre l’IA sera remplacée.', 'Annuler', 'Nouvelle partie', start);
   },
   level: el => {
     store.set('chiffra-niveau', el.dataset.level);
@@ -1272,9 +1294,12 @@ const actions = {
   leave: () => {
     // Contre l'IA, rien n'est perdu : la partie se reprend depuis l'accueil.
     if (session.mode === 'solo') return history.state?.solo ? history.back() : leave();
-    if (session.view && !session.view.over && !session.hostLeft && !confirm('Quitter la partie en cours ?')) return;
-    store.del('chiffra-guest', sessionStorage);
-    leave();
+    const quit = () => {
+      store.del('chiffra-guest', sessionStorage);
+      leave();
+    };
+    if (!session.view || session.view.over || session.hostLeft) return quit();
+    askConfirm('Quitter la partie ?', quitText(), 'Rester', 'Quitter', quit);
   },
   copy: el => navigator.clipboard.writeText(el.dataset.url).then(() => toast('Lien copié'), () => toast(el.dataset.url)),
   share: el => navigator.share({
@@ -1294,6 +1319,10 @@ const actions = {
   },
   rules: rulesDialog,
   close: () => modal.close(),
+  confirm: () => {
+    modal.close();
+    onConfirm();
+  },
   ask: el => act({ type: 'ask', card: el.dataset.card, choice: el.dataset.choice ? Number(el.dataset.choice) : null }),
   guess: () => {
     draft = draftFromNotes();
@@ -1353,7 +1382,8 @@ const actions = {
   },
   memo: el => {
     const { id } = el.dataset;
-    memoRow = id === 'c' ? 'c' : Number(id);
+    const row = id === 'c' ? 'c' : Number(id);
+    memoRow = touch.matches && el.closest('.memo-on') ? null : row; // retoucher le nom replie ses indices
     render();
     if (!touch.matches) document.getElementById(`memo-${id}`).focus();
   },
