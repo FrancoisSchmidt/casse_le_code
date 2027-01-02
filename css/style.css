@@ -670,3 +670,16 @@ dialog[data-kind=confirm] .row button { flex: 1 1 0; padding: 13px 8px; border-r
   .game .card .row { justify-content: center; }
   .game .card .row button { padding: 5px 14px; }
 }
+/* Cartes question : même hauteur partout, et toute la place disponible en portrait */
+.market { grid-auto-rows: 1fr; }
+@media (max-width: 900px) and (min-height: 501px), (max-width: 900px) and (orientation: portrait) {
+  .playing[data-tab=cards] .area-cards { display: flex; flex-direction: column; flex: 1; }
+  .playing .area-cards h2 { flex: none; }
+  .playing .market { flex: 1 0 auto; max-height: 480px; }
+}
+@media (max-width: 900px) and (orientation: portrait) and (max-height: 620px) {
+  .playing .card { min-height: 0; padding: 2px 6px 3px; border-top-width: 4px; gap: 3px; line-height: 1.15; }
+  .playing .card .row button { padding: 2px 12px; }
+  .playing .area-cards h2 { margin-bottom: 3px; font-size: .8rem; }
+  .playing .area-cards.panel { padding: 4px 8px 7px; }
+}
