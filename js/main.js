@@ -123,6 +123,13 @@ function announceTurn(v) {
   const skipped = last?.type === 'skip' && last.player === v.me ? `${v.round}:${v.log.length}` : null;
   if (skipped && session.mode !== 'local' && session.skipSeen !== skipped) toast('Temps écoulé : ton tour est passé.');
   session.skipSeen = skipped;
+  // Une revanche proposée par un autre se signale une seule fois.
+  const asker = v.over && !v.rematch?.[v.me] ? v.players.findIndex((_, i) => i !== v.me && v.rematch?.[i]) : -1;
+  if (asker >= 0 && session.rematchSeen !== v.round) {
+    session.rematchSeen = v.round;
+    toast(`${v.players[asker].name} propose une revanche.`);
+    if (alertsOn()) playAlert();
+  }
 }
 
 /* ---------- Temps par tour ---------- */
@@ -491,6 +498,7 @@ function refreshLocal() {
   session.view.round = session.round;
   session.view.wins = winsList();
   session.view.away = awayList();
+  session.view.rematch = rematchList();
   if (session.mode === 'host') broadcast();
   if (session.mode === 'local') saveLocal();
   if (session.mode === 'solo') saveSolo();
@@ -540,7 +548,7 @@ function startHost(name, saved) {
         return lobbyChanged();
       }
       me.seats.find(s => s.token === token).left = left;
-      refreshLocal();
+      if (!tryRematch()) refreshLocal();
     },
   });
   if (me.state) refreshLocal();
@@ -548,8 +556,8 @@ function startHost(name, saved) {
 }
 
 function saveHost() {
-  const { code, seats, state, round, counted, limit } = session;
-  store.set(HOST_KEY, { code, seats, state, round, counted, limit }, sessionStorage);
+  const { code, seats, state, round, counted, limit, rematch } = session;
+  store.set(HOST_KEY, { code, seats, state, round, counted, limit, rematch }, sessionStorage);
 }
 
 function hostReceive(conn, msg) {
@@ -574,7 +582,8 @@ function hostReceive(conn, msg) {
     session.conns.set(token, conn);
     session.seats[seat].left = false;
     if (old && old !== conn) old.close();
-    session.state ? refreshLocal() : lobbyChanged();
+    if (!session.state) lobbyChanged();
+    else if (!tryRematch()) refreshLocal();
     return;
   }
   if (msg.type === 'name' && !session.state) {
@@ -582,6 +591,11 @@ function hostReceive(conn, msg) {
     if (!seat) return;
     seat.name = cleanName(msg.name);
     return lobbyChanged();
+  }
+  if (msg.type === 'rematch') {
+    const seat = session.seats.find(s => session.conns.get(s.token) === conn);
+    if (seat && msg.round === session.round) agreeRematch(seat.token);
+    return;
   }
   if (msg.type === 'action' && session.state) {
     // Le siège vient de la connexion, jamais du message.
@@ -611,11 +625,52 @@ function broadcast() {
     const conn = session.conns.get(seat.token);
     if (!conn?.open) return;
     if (session.state) {
-      conn.send({ type: 'state', code: session.code, left: timeLeft(), view: { ...viewFor(session.state, i), limit: session.limit, round: session.round, wins: winsList(), away: awayList() } });
+      conn.send({ type: 'state', code: session.code, left: timeLeft(), view: { ...viewFor(session.state, i), limit: session.limit, round: session.round, wins: winsList(), away: awayList(), rematch: rematchList() } });
     } else {
       conn.send({ type: 'lobby', code: session.code, names: seatNames(), me: i, limit: session.limit });
     }
   });
+}
+
+/* Revanche : chacun la propose ou l'accepte, et elle part quand tous ceux qui sont restés sont d'accord. */
+
+const rematchList = () => (offline() ? [] : session.seats.map(s => (session.rematch ?? []).includes(s.token)));
+
+function agreeRematch(token) {
+  if (!session.state?.over) return;
+  session.rematch = [...new Set([...(session.rematch ?? []), token])];
+  if (!tryRematch()) refreshLocal();
+}
+
+// Une simple coupure ne fait pas perdre sa place : on attend le retour du joueur.
+function tryRematch() {
+  if (!session.state?.over) return false;
+  const away = awayList();
+  const agreed = rematchList();
+  const staying = session.seats.map((_, i) => i).filter(i => away[i] !== 'left');
+  if (staying.length < 2 || !staying.every(i => agreed[i] && !away[i])) return false;
+  hostStartGame();
+  return true;
+}
+
+// Zone de fin de partie en ligne : proposer, accepter ou attendre.
+function rematchHtml(v) {
+  if (session.hostLeft) return '';
+  const others = v.players.map((_, i) => i).filter(i => i !== v.me && v.away?.[i] !== 'left');
+  if (!others.length) return '<span>Il n’y a plus personne pour une revanche.</span>';
+  const names = list => list.map(i => esc(v.players[i].name)).join(' et ');
+  const agreed = others.filter(i => v.rematch?.[i]);
+  const waiting = others.filter(i => !v.rematch?.[i] || v.away?.[i]);
+  if (!v.rematch?.[v.me]) {
+    return agreed.length
+      ? `<p class="ask-again">${names(agreed)} ${agreed.length > 1 ? 'veulent' : 'veut'} une revanche.</p><button class="primary" data-do="rematch">Accepter la revanche</button>`
+      : '<button class="primary" data-do="rematch">Proposer une revanche</button>';
+  }
+  // À 3 ou 4, l'hôte peut partir sans un joueur dont la connexion ne revient pas.
+  const lost = waiting.filter(i => v.away?.[i]);
+  const without = session.mode === 'host' && lost.length && lost.length === waiting.length && others.length > lost.length;
+  return `<button class="primary" disabled>En attente de ${names(waiting)}…</button>
+    ${without ? `<button data-do="again">Jouer sans ${names(lost)}</button>` : ''}`;
 }
 
 function hostStartGame() {
@@ -626,6 +681,7 @@ function hostStartGame() {
   seatNames().forEach((name, i) => { session.seats[i].name = name; });
   session.state = createGame(seatNames());
   session.round = Date.now();
+  session.rematch = [];
   modal.close();
   refreshLocal();
 }
@@ -1091,7 +1147,6 @@ function game() {
     return `<button class="card" data-do="ask" data-card="${id}" ${enabled ? '' : 'disabled'}>${text}</button>`;
   }).join('');
 
-  const canRestart = session.mode !== 'guest';
   app.innerHTML = `
     <div class="row spread" style="margin-bottom:8px">
       <button class="ghost" data-do="leave">${session.mode === 'solo' ? '‹ Accueil' : 'Quitter'}</button>
@@ -1107,7 +1162,7 @@ function game() {
     ${v.over ? '<div class="end-bar">' : ''}
     ${v.over && (session.mode === 'host' || session.mode === 'local') ? `<div class="panel end-limit">${limitHtml(session.limit ?? 0)}</div>` : ''}
     ${v.over ? `${winsHtml(v)}<div class="end-again">
-      ${canRestart ? '<button class="primary" data-do="again">Rejouer</button>' : session.hostLeft ? '' : '<span>L’hôte peut relancer une manche.</span>'}</div></div>` : ''}
+      ${offline() ? `<button class="primary" data-do="again">${session.mode === 'solo' ? 'Rejouer' : 'Revanche'}</button>` : rematchHtml(v)}</div></div>` : ''}
     ${reveal}
     ${v.over ? '' : lastClueHtml(v)}
     <div class="board">
@@ -1321,6 +1376,10 @@ const actions = {
   limit: el => setLimit(Number(el.dataset.s)),
   otherlimit: limitDialog,
   start: hostStartGame,
+  rematch: () => {
+    if (session.mode === 'host') return agreeRematch(myToken());
+    if (!session.net.send({ type: 'rematch', round: session.view.round })) toast('Connexion perdue, reconnexion…');
+  },
   again: () => (session.mode === 'host' ? hostStartGame() : newRound()),
   leave: () => {
     // Contre l'IA, rien n'est perdu : la partie se reprend depuis l'accueil.

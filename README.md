@@ -8,7 +8,7 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 
 - **Duel contre l'IA** : trois niveaux. On peut revenir à l'accueil et reprendre la partie plus tard, sur le même appareil et le même navigateur.
 - **À deux sur le même téléphone** : chacun joue à son tour, avec un écran d'attente qui cache les codes et un carnet par joueur. Aucune connexion entre appareils.
-- **Multijoueur (2 à 4)** : l'hôte crée la partie, les autres scannent le QR code ou tapent le code à 5 caractères.
+- **Multijoueur (2 à 4)** : l'hôte crée la partie, les autres scannent le QR code ou tapent le code à 5 caractères. En fin de partie, chacun peut proposer une revanche : elle commence quand tous les joueurs restés l'ont acceptée.
 
 ## Temps par tour
 
