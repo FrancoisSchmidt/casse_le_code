@@ -12,7 +12,7 @@ Inspiré des règles de « Break the Code », de Ryohei Kurahashi (édité par I
 
 ## Temps par tour
 
-L'hôte choisit dans le salon (ou en fin de manche), et à deux sur le même téléphone, le choix se fait avant de commencer : sans limite, 30 s, 1 ou 2 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Le dernier tour n'est pas chronométré, sauf si le joueur est absent. Sur un seul téléphone, le temps ne compte ni pendant le passage du téléphone, ni pendant la prise de notes après le coup, ni quand on quitte la page. Le temps s'arrête si personne ne joue pendant deux tours de table.
+L'hôte choisit dans le salon (ou en fin de manche), et à deux sur le même téléphone, le choix se fait avant de commencer : sans limite, 30 s, 1 ou 2 min, ou une durée libre de 10 s à 60 min. Le temps écoulé, le tour passe au joueur suivant. Un signal sonore prévient le joueur quand il lui reste 10 secondes. Quand un code exact a été proposé, les joueurs qui peuvent encore jouer ont le double du temps. Sur un seul téléphone, le temps ne compte ni pendant le passage du téléphone, ni pendant la prise de notes après le coup, ni quand on quitte la page. Le temps s'arrête si personne ne joue pendant deux tours de table.
 
 ## Mise en ligne sur GitHub Pages
 

@@ -123,7 +123,8 @@ export function rulesHtml() {
 
     ${section('⏱ Le temps par tour', `
       <p>En multijoueur, l’hôte peut limiter le temps de chaque tour dans le salon. À deux sur le même téléphone, le choix se fait avant de commencer. Le temps écoulé, le tour passe au joueur suivant.</p>
-      <p>Quand il ne te reste qu’une dernière chance de trouver le code, ton tour n’est pas chronométré.</p>`)}
+      <p>Un signal sonore te prévient quand il te reste 10 secondes. Le bouton 🔔 coupe les sons.</p>
+      <p>Quand un joueur trouve le code, ceux qui peuvent encore proposer le leur ont deux fois plus de temps.</p>`)}
 
     ${section('📝 Le carnet de notes', `
       <p>Le carnet est privé : personne d’autre ne le voit. Sous chaque chiffre, les pastilles indiquent les couleurs possibles.</p>

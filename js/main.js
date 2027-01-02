@@ -84,21 +84,32 @@ function unlockAudio() {
   if (audio.state !== 'running') audio.resume().catch(() => {});
 }
 
-function playAlert() {
-  navigator.vibrate?.([120, 80, 120]);
+function playNotes(notes, type, length) {
   if (audio?.state !== 'running') return;
-  [660, 880].forEach((freq, i) => {
-    const at = audio.currentTime + i * 0.16;
+  notes.forEach(([freq, delay]) => {
+    const at = audio.currentTime + delay;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
+    osc.type = type;
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.22, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     osc.connect(gain).connect(audio.destination);
     osc.start(at);
-    osc.stop(at + 0.32);
+    osc.stop(at + length + 0.02);
   });
+}
+
+function playAlert() {
+  navigator.vibrate?.([120, 80, 120]);
+  playNotes([[660, 0], [880, 0.16]], 'sine', 0.3);
+}
+
+// Le temps presse : trois coups brefs et graves, comme dans Echo Gemmes.
+function playHurry() {
+  navigator.vibrate?.([50, 60, 50, 60, 50]);
+  playNotes([[392, 0], [392, 0.18], [392, 0.36]], 'square', 0.12);
 }
 
 // Alerte une seule fois, au moment où le tour devient le mien.
@@ -161,15 +172,17 @@ function setLimit(seconds) {
   render();
 }
 
-// Identifie le tour chronométré par l'hôte, ou null. Le dernier tour ne l'est pas, sauf si le joueur
-// est absent. Le temps s'arrête aussi quand personne n'a joué pendant deux tours de table.
+// Secondes accordées pour le tour en cours : le double quand un adversaire a déjà trouvé.
+const turnLimit = (limit, s) => limit * (lastTurn(s) ? 2 : 1);
+
+// Identifie le tour chronométré par l'hôte, ou null.
+// Le temps s'arrête aussi quand personne n'a joué pendant deux tours de table.
 function clockKey() {
   const { state: s, limit, round } = session;
   const count = s?.players.length;
   if (!limit || !s || s.over) return null;
   // Sur un seul téléphone, on ne compte que pendant que le joueur réfléchit, écran dévoilé.
   if (session.mode === 'local' && (session.hidden || s.turn !== session.seat)) return null;
-  if (lastTurn(s) && !awayList()[s.turn]) return null;
   const recent = s.log.slice(-2 * count);
   if (recent.length === 2 * count && recent.every(e => e.type === 'skip')) return null;
   return `${round}:${s.log.length}`;
@@ -183,7 +196,7 @@ function syncClock() {
   if (key) runClock();
 }
 
-function runClock(ms = session.limit * 1000) {
+function runClock(ms = turnLimit(session.limit, session.state) * 1000) {
   const me = session;
   const { clock } = me;
   clearTimeout(clock.timer);
@@ -208,14 +221,23 @@ function runClock(ms = session.limit * 1000) {
 const timeLeft = () => (session?.clock && !session.hostLeft ? Math.max(0, session.clock.end === null ? session.clock.left : session.clock.end - Date.now()) : null);
 document.addEventListener('visibilitychange', () => session?.mode === 'local' && session.clock && runClock(timeLeft()));
 
-// Met à jour le temps affiché sans redessiner la partie.
+// Met à jour le temps affiché sans redessiner la partie, et prévient une fois quand il reste 10 s.
+let hurryTurn = null; // mon tour en cours, tant que le signal n'a pas sonné
 function tickClock() {
   const el = app.querySelector('.clock');
   if (!el) return;
   const left = timeLeft();
   const s = Math.ceil(left / 1000);
+  const v = session.view;
+  const turn = left !== null && !v.over && v.turn === v.me ? `${session.code ?? ''}:${v.round}:${v.log.length}` : null;
+  if (turn && left > 10000) hurryTurn = turn;
+  else if (turn !== hurryTurn) hurryTurn = null;
+  else if (turn && left > 0) {
+    hurryTurn = null;
+    if (alertsOn()) playHurry();
+  }
   el.textContent = left === null ? '' : `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  app.querySelector('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / session.view.limit / 10)}%`;
+  app.querySelector('.clockbar').style.width = left === null ? '0' : `${Math.min(100, left / turnLimit(v.limit, v) / 10)}%`;
   el.parentElement.classList.toggle('late', left !== null && s <= 10);
 }
 setInterval(tickClock, 250);
@@ -1075,7 +1097,7 @@ function game() {
       <button class="ghost" data-do="leave">${session.mode === 'solo' ? '‹ Accueil' : 'Quitter'}</button>
       <strong><span class="game-name ${session.code ? 'with-code' : ''}">Casse le code${session.code ? ' · ' : ''}</span>${esc(session.code ?? '')}</strong>
       <div class="row head-right">
-        ${offline() ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Alerte quand c’est mon tour" title="Alerte quand c’est mon tour">${alertsOn() ? '🔔' : '🔕'}</button>`}
+        ${session.mode === 'solo' || (session.mode === 'local' && !session.limit) ? '' : `<button class="ghost" data-do="alerts" aria-pressed="${alertsOn()}" aria-label="Sons de la partie" title="Sons de la partie">${alertsOn() ? '🔔' : '🔕'}</button>`}
         <button class="ghost" data-do="rules">Règles</button>
       </div>
     </div>
@@ -1319,7 +1341,7 @@ const actions = {
   alerts: () => {
     const on = !alertsOn();
     store.set('chiffra-alertes', on);
-    toast(on ? 'Alerte de tour activée' : 'Alerte de tour coupée');
+    toast(on ? 'Sons activés' : 'Sons coupés');
     if (on) {
       unlockAudio();
       playAlert();
