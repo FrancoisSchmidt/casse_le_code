@@ -319,7 +319,7 @@ figcaption b { color: var(--accent); }
     left: calc(var(--left) + var(--side) + 8px); right: calc(var(--right) + var(--rail) + 8px);
     overflow-y: auto; overscroll-behavior: contain;
   }
-  .game .market { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
+  .game .market { grid-template-columns: repeat(auto-fill, minmax(min(138px, 50% - 4px), 1fr)); }
   .game .card { min-height: 84px; font-size: .88rem; line-height: 1.3; }
   .game .digits button { padding: 6px 0; }
   .game .sheet { margin-top: 6px; gap: 6px; }
@@ -660,4 +660,13 @@ dialog[data-kind=confirm] .row button { flex: 1 1 0; padding: 13px 8px; border-r
   .home .seg + .wide { margin-top: 6px; }
   .home label { margin-top: 5px; }
   .home #code { padding: 7px 12px; }
+}
+/* Cartes question en paysage : toutes de la même hauteur, sur tout l'écran */
+@media (max-height: 500px) and (orientation: landscape) {
+  .game[data-tab=cards] .area-cards { display: flex; flex-direction: column; }
+  .game .area-cards h2 { font-size: .85rem; margin-bottom: 5px; }
+  .game .market { flex: 1 0 auto; grid-auto-rows: 1fr; }
+  .game .card { min-height: 0; padding: 4px 8px; gap: 5px; line-height: 1.2; }
+  .game .card .row { justify-content: center; }
+  .game .card .row button { padding: 5px 14px; }
 }
